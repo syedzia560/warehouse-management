@@ -1,0 +1,70 @@
+# Foundation API
+
+Base: `/api`. Same-origin JSON requests, `Accept: application/json`. Session cookie authentication. First call `GET /session` and send the returned `csrf_token` as `X-CSRF-TOKEN` on every POST/PATCH. Login regenerates session and returns a fresh token; logout invalidates it. Browser cookies are sent automatically for same-origin requests. Never persist passwords/tokens in localStorage.
+
+Validation failures return 422 with `errors`; unauthorized 401; missing permissions 403; conflict/onboarding required 409; unknown resource 404. Login is limited by IP and email/IP. List endpoints paginate 20 records and accept `page`, `q`, and eligible `active=0|1` filters. Company scope comes exclusively from the session user, never a submitted `company_id`.
+
+| Method | Path | Permission / behavior |
+|---|---|---|
+| GET | `/session` | Public CSRF bootstrap; current user or null |
+| POST | `/login` | Email/password; throttled; no registration |
+| POST | `/logout` | Authenticated session termination |
+| GET | `/bootstrap` | Authenticated company, role, permissions, permitted options |
+| POST | `/onboarding` | company.manage; once; company + warehouse + chart; no opening balances |
+| GET | `/dashboard` | dashboard.view; finance payload is null without finance.view |
+| GET | `/records/{resource}` | Resource-specific view permission; paginated list |
+| POST | `/records/{resource}` | masters.manage or finance.post; master resources only |
+| PATCH | `/records/{resource}/{id}` | Edit/deactivate masters; no transaction edits/deletes |
+| POST | `/capital` | company.manage; contribution, withdrawal, loan, loan_repayment |
+| POST | `/expenses` | finance.post; paid AED operating expense |
+| POST | `/journals` | finance.post; balanced explicit lines |
+| POST | `/journals/{id}/reverse` | finance.reverse; reason/date; one reversal per original |
+| GET | `/reports/trial-balance` | finance.view; optional from/to ISO dates |
+| GET | `/reports/trial-balance.csv` | Same report as download; formula-safe textual CSV |
+| POST | `/periods` | periods.manage; starts_on/ends_on; locks date range |
+| POST | `/users` | users.manage; name/email/strong password/role_id |
+
+Master resource allowlist: suppliers, customers, vehicles, species, locations, accounts. Read-only resources: journal_entries (includes lines and reversal status), audit_logs, users, financial_periods. Each uses its appropriate permission. No arbitrary table access is possible.
+
+Posting input shared fields: `date` (YYYY-MM-DD), `description`, `idempotency_key` (UUID). Monetary fields are nonnegative fixed decimal strings, max 13 integral digits and two decimals. Capital/expense amounts must be positive. Currency is AED in this release; foreign amounts are not accepted by a conversion workflow.
+
+Capital example (replace account IDs with your bootstrap options; this is an API example, not seeded data):
+
+```json
+{"date":"2026-12-07","description":"Owner investment","kind":"contribution","amount":"1000.00","funding_account_id":1,"idempotency_key":"5cbb9c31-f676-4261-9e04-9a549ce2de50"}
+```
+
+Manual journal adds `lines:[{account_id, debit, credit}, ...]`. At least two lines must balance. Retry identical requests with the same UUID. A UUID reused for different data is rejected. Success returns `{id}`. No API exists to delete financial history or directly edit stock balances. OpenAPI lists the delivered operations; it is a foundation contract, not a contract for pending ERP modules.
+
+## Phase 1 extension endpoints
+
+| Method | Path | Permission / behavior |
+|---|---|---|
+| POST | `/login/mfa` | Pending password login; `code`; TOTP or unused recovery code; throttled |
+| POST | `/forgot-password` | Public, throttled; `email`; generic response; configured SMTP required |
+| POST | `/reset-password` | Public, throttled; `email`, `token`, `password`, `password_confirmation` |
+| GET | `/security/mfa` | Authenticated self; enabled/required/recovery count |
+| POST | `/security/mfa/enroll` | Self; current `password`; ten-minute enrollment secret |
+| POST | `/security/mfa/confirm` | Self; six-digit `code`; enables MFA and returns recovery codes once |
+| POST | `/security/mfa/recovery` | Self; current `password` and `code`; invalidates old recovery codes |
+| POST | `/security/sessions/revoke` | Self; current `password`; revokes other sessions |
+| PATCH | `/users/{id}` | users.manage; name/email/role_id/active; scoped, protected last Owner |
+| POST | `/users/{id}/revoke` | users.manage; revoke another user's sessions |
+| GET | `/roles` | roles.manage; default/company roles and selectable permissions |
+| POST/PATCH | `/roles[/{id}]` | roles.manage; name/permissions; default roles protected |
+| GET/PATCH | `/settings` | company.manage; read/update company settings |
+| PATCH | `/settings/warehouses/{id}` | company.manage; warehouse name/address |
+| POST | `/settings/logo` | company.manage; multipart `logo`; bounded raster image re-encoded to private PNG |
+| GET | `/company/logo` | Authenticated company member; private PNG |
+| PUT | `/settings/numbering/{type}` | company.manage; prefix/padding; existing counters preserved |
+| POST | `/settings/currencies` | company.manage; uppercase code/name; AED already base |
+| POST | `/settings/exchange-rates` | company.manage; currency_id/date/aed_per_unit; no historical overwrites |
+| GET | `/master-data/{category}` | masters.view; q/page; 20 rows |
+| POST/PATCH | `/master-data/{category}[/{id}]` | masters.create/edit or implied masters.manage; code/name/description/active |
+| GET | `/search` | Authenticated; q (2–100 chars); permission-scoped resource matches |
+| GET | `/notifications` | Own company/user inbox; unread count and paginated items |
+| POST | `/notifications/{id}/read` | Own notification only; idempotent read state |
+
+A password login now returns `requires_mfa:true` and `user:null` when a challenge is needed. Submit `/login/mfa` within five minutes; business endpoints remain unauthenticated until successful verification. A privileged account without MFA receives a minimal `/bootstrap` context with `mfa_setup_required:true`; business endpoints return 423 until enrollment completes. Expired/revoked sessions return 401. Tokens, secrets and recovery hashes are never included in regular user serialization. Recovery/enrollment plaintext is returned only at its explicit one-time operation.
+
+Master categories: grade, condition, unit, payment_method, expense_category, country, port, shipping_term. Search is case-insensitive across supported databases. `masters.manage` implies separate create/edit grants. Trial balance CSV additionally requires `finance.export`. Settings rates are reference data; journal posting still accepts AED only.

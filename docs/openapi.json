@@ -1,0 +1,4184 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "HIDES ERP API",
+    "version": "0.4.0",
+    "description": "Foundation, multi-warehouse operations and operating controls. Request contracts and limits are documented in OPERATIONS_API.md and RELEASE_0_4.md. PostgreSQL/browser verification remains pending."
+  },
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "hides-erp-session"
+      }
+    }
+  },
+  "paths": {
+    "/bootstrap": {
+      "get": {
+        "summary": "Workspace context",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "operationId": "get_bootstrap",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "parameters": []
+      }
+    },
+    "/capital": {
+      "post": {
+        "summary": "Post owner capital",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_capital",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/company/logo": {
+      "get": {
+        "summary": "logo",
+        "operationId": "get_company_logo",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Private company PNG",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/dashboard": {
+      "get": {
+        "summary": "Database-backed dashboard",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "operationId": "get_dashboard",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "parameters": []
+      }
+    },
+    "/expenses": {
+      "post": {
+        "summary": "Post paid expense",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_expenses",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/forgot-password": {
+      "post": {
+        "summary": "forgot",
+        "operationId": "post_forgot_password",
+        "security": [],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/journals": {
+      "post": {
+        "summary": "Post balanced journal",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_journals",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/journals/{id}/reverse": {
+      "post": {
+        "summary": "Post reversal",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_journals_id_reverse",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/login": {
+      "post": {
+        "summary": "Sign in",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_login",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/login/mfa": {
+      "post": {
+        "summary": "challenge",
+        "operationId": "post_login_mfa",
+        "security": [],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/logout": {
+      "post": {
+        "summary": "Sign out",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_logout",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/master-data/{category}": {
+      "get": {
+        "summary": "masters",
+        "operationId": "get_master_data_category",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "grade",
+                "condition",
+                "unit",
+                "payment_method",
+                "expense_category",
+                "country",
+                "port",
+                "shipping_term"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "saveMaster",
+        "operationId": "post_master_data_category",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "active"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "grade",
+                "condition",
+                "unit",
+                "payment_method",
+                "expense_category",
+                "country",
+                "port",
+                "shipping_term"
+              ]
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
+      }
+    },
+    "/master-data/{category}/{id}": {
+      "patch": {
+        "summary": "saveMaster",
+        "operationId": "patch_master_data_category_id",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "active"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "grade",
+                "condition",
+                "unit",
+                "payment_method",
+                "expense_category",
+                "country",
+                "port",
+                "shipping_term"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
+      }
+    },
+    "/notifications": {
+      "get": {
+        "summary": "notifications",
+        "operationId": "get_notifications",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/notifications/{id}/read": {
+      "post": {
+        "summary": "readNotification",
+        "operationId": "post_notifications_id_read",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/onboarding": {
+      "post": {
+        "summary": "Create company once",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_onboarding",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/ops/employees/{id}/statement": {
+      "get": {
+        "summary": "statement",
+        "operationId": "get_ops_employees_id_statement",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/ops/options": {
+      "get": {
+        "summary": "options",
+        "operationId": "get_ops_options",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/ops/report": {
+      "get": {
+        "summary": "report",
+        "operationId": "get_ops_report",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "warehouse_id",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ]
+      }
+    },
+    "/ops/{resource}": {
+      "get": {
+        "summary": "index",
+        "operationId": "get_ops_resource",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "warehouses",
+                "employees",
+                "employee-rates",
+                "trips",
+                "materials",
+                "material-lots",
+                "material-issues",
+                "processing",
+                "batches",
+                "containers",
+                "sales",
+                "bills",
+                "costs",
+                "work",
+                "employee-payments",
+                "attendance",
+                "leave",
+                "transfers",
+                "customer-receipts"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "store",
+        "operationId": "post_ops_resource",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "warehouses",
+                "employees",
+                "employee-rates",
+                "trips",
+                "materials",
+                "material-lots",
+                "material-issues",
+                "processing",
+                "batches",
+                "containers",
+                "sales",
+                "bills",
+                "costs",
+                "work",
+                "employee-payments",
+                "attendance",
+                "leave",
+                "transfers",
+                "customer-receipts"
+              ]
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ops/{resource}/{id}": {
+      "get": {
+        "summary": "show",
+        "operationId": "get_ops_resource_id",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "warehouses",
+                "employees",
+                "employee-rates",
+                "trips",
+                "materials",
+                "material-lots",
+                "material-issues",
+                "processing",
+                "batches",
+                "containers",
+                "sales",
+                "bills",
+                "costs",
+                "work",
+                "employee-payments",
+                "attendance",
+                "leave",
+                "transfers",
+                "customer-receipts"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "summary": "update",
+        "operationId": "patch_ops_resource_id",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "warehouses",
+                "employees",
+                "employee-rates",
+                "trips",
+                "materials",
+                "material-lots",
+                "material-issues",
+                "processing",
+                "batches",
+                "containers",
+                "sales",
+                "bills",
+                "costs",
+                "work",
+                "employee-payments",
+                "attendance",
+                "leave",
+                "transfers",
+                "customer-receipts"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ops/{resource}/{id}/{action}": {
+      "post": {
+        "summary": "action",
+        "operationId": "post_ops_resource_id_action",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "See OPERATIONS_API.md for validated fields, warehouse scope, costing and posting behavior.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "warehouses",
+                "employees",
+                "employee-rates",
+                "trips",
+                "materials",
+                "material-lots",
+                "material-issues",
+                "processing",
+                "batches",
+                "containers",
+                "sales",
+                "bills",
+                "costs",
+                "work",
+                "employee-payments",
+                "attendance",
+                "leave",
+                "transfers",
+                "customer-receipts"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "receive",
+                "issue",
+                "complete",
+                "dispatch",
+                "deliver",
+                "receipt",
+                "close"
+              ]
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/periods": {
+      "post": {
+        "summary": "Lock accounting period",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_periods",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/records/{resource}": {
+      "get": {
+        "summary": "Paginated company records",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "operationId": "get_records_resource",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      },
+      "post": {
+        "summary": "Create a master record",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "operationId": "post_records_resource",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/records/{resource}/{id}": {
+      "patch": {
+        "summary": "Edit a master record",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "operationId": "patch_records_resource_id",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/reports/trial-balance": {
+      "get": {
+        "summary": "Trial balance",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "operationId": "get_reports_trial_balance",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "parameters": []
+      }
+    },
+    "/reports/trial-balance.csv": {
+      "get": {
+        "summary": "Trial balance CSV",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV download",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "operationId": "get_reports_trial_balance_csv",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "parameters": []
+      }
+    },
+    "/reset-password": {
+      "post": {
+        "summary": "reset",
+        "operationId": "post_reset_password",
+        "security": [],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "token": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 12,
+                    "maxLength": 72
+                  },
+                  "password_confirmation": {
+                    "type": "string",
+                    "format": "password"
+                  }
+                },
+                "required": [
+                  "email",
+                  "token",
+                  "password",
+                  "password_confirmation"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/roles": {
+      "get": {
+        "summary": "roles",
+        "operationId": "get_roles",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": []
+      },
+      "post": {
+        "summary": "saveRole",
+        "operationId": "post_roles",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "permissions"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/roles/{id}": {
+      "patch": {
+        "summary": "saveRole",
+        "operationId": "patch_roles_id",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "permissions"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/search": {
+      "get": {
+        "summary": "search",
+        "operationId": "get_search",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100
+            }
+          }
+        ]
+      }
+    },
+    "/security/mfa": {
+      "get": {
+        "summary": "show",
+        "operationId": "get_security_mfa",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/security/mfa/confirm": {
+      "post": {
+        "summary": "confirm",
+        "operationId": "post_security_mfa_confirm",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/security/mfa/enroll": {
+      "post": {
+        "summary": "enroll",
+        "operationId": "post_security_mfa_enroll",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/security/mfa/recovery": {
+      "post": {
+        "summary": "recovery",
+        "operationId": "post_security_mfa_recovery",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/security/sessions/revoke": {
+      "post": {
+        "summary": "revoke",
+        "operationId": "post_security_sessions_revoke",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/session": {
+      "get": {
+        "summary": "Session bootstrap",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "operationId": "get_session",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "parameters": []
+      }
+    },
+    "/settings": {
+      "get": {
+        "summary": "settings",
+        "operationId": "get_settings",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "parameters": []
+      },
+      "patch": {
+        "summary": "saveSettings",
+        "operationId": "patch_settings",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/settings/currencies": {
+      "post": {
+        "summary": "currency",
+        "operationId": "post_settings_currencies",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/settings/exchange-rates": {
+      "post": {
+        "summary": "rate",
+        "operationId": "post_settings_exchange_rates",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currency_id": {
+                    "type": "integer"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "aed_per_unit": {
+                    "type": "string",
+                    "description": "Positive fixed decimal with up to 8 places."
+                  }
+                },
+                "required": [
+                  "currency_id",
+                  "date",
+                  "aed_per_unit"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/settings/logo": {
+      "post": {
+        "summary": "uploadLogo",
+        "operationId": "post_settings_logo",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "logo"
+                ],
+                "properties": {
+                  "logo": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "PNG/JPEG/WebP, maximum 1 MB and 3000 x 3000."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/settings/numbering/{type}": {
+      "put": {
+        "summary": "numbering",
+        "operationId": "put_settings_numbering_type",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "prefix": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_-]{0,19}$"
+                  },
+                  "padding": {
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 10
+                  }
+                },
+                "required": [
+                  "prefix",
+                  "padding"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/settings/warehouses/{id}": {
+      "patch": {
+        "summary": "warehouse",
+        "operationId": "patch_settings_warehouses_id",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/users": {
+      "post": {
+        "summary": "Create workspace user",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "post_users",
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/users/{id}": {
+      "patch": {
+        "summary": "updateUser",
+        "operationId": "patch_users_id",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "role_id": {
+                    "type": "integer"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "email",
+                  "role_id",
+                  "active"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/users/{id}/revoke": {
+      "post": {
+        "summary": "revokeUser",
+        "operationId": "post_users_id_revoke",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details.",
+        "responses": {
+          "200": {
+            "description": "Successful read or update"
+          },
+          "201": {
+            "description": "Created or idempotently returned"
+          },
+          "401": {
+            "description": "Unauthenticated or session revoked"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "419": {
+            "description": "Missing or invalid CSRF token"
+          },
+          "422": {
+            "description": "Input validation failed"
+          },
+          "423": {
+            "description": "Privileged MFA enrollment required"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "See API.md and server validation for the resource-specific request."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/controls/options": {
+      "get": {
+        "summary": "Unmatched purchase and supplier invoice choices",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/earnings": {
+      "get": {
+        "summary": "Unassigned earnings for payroll",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/{resource}": {
+      "get": {
+        "summary": "List warehouse-scoped operating controls",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create count, invoice, settlement or payroll",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/{resource}/{id}/approve": {
+      "post": {
+        "summary": "Approve stock controls or payroll",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/payroll/{id}/cancel": {
+      "post": {
+        "summary": "Cancel an unposted payroll draft",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/customer-adjustments/options": {
+      "get": {
+        "summary": "Delivered shipment and customer credit choices",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/customer-adjustments/{resource}": {
+      "get": {
+        "summary": "List customer returns or refunds",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Post inspected return or customer refund",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipments/{id}/documents": {
+      "get": {
+        "summary": "List private evidence and checklist",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Upload private shipment evidence",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipments/{id}/requirements": {
+      "post": {
+        "summary": "Set required or optional document type",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipment-documents/{id}/verify": {
+      "post": {
+        "summary": "Verify or revoke shipment evidence",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipment-documents/{id}/download": {
+      "get": {
+        "summary": "Download private shipment evidence",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/exports/{resource}/{id}/{format}": {
+      "get": {
+        "summary": "Download a scoped commercial record, stock list or payroll register",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/exports/report/{format}": {
+      "get": {
+        "summary": "Download filtered warehouse profit and reconciliation",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/batch-labels/{id}": {
+      "get": {
+        "summary": "Print a private batch QR label",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    }
+  }
+}
