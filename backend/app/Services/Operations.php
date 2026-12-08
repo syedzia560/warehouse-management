@@ -32,7 +32,7 @@ class Operations
 
                 return json_decode($existing->result, true, 512, JSON_THROW_ON_ERROR);
             }
-            $financial = in_array($action, ['create:material-lots', 'create:processing', 'create:costs', 'create:bills', 'create:work', 'create:employee-payments', 'create:transfers', 'controls:adjustments', 'controls:payments', 'controls:payroll', 'controls:refunds', 'customer:return', 'customer:refund']) || preg_match('/:(receive|complete|dispatch|deliver|receipt|issue|approve)$/', $action);
+            $financial = in_array($action, ['create:material-lots', 'create:processing', 'create:costs', 'create:bills', 'create:work', 'bulk:work', 'create:employee-payments', 'create:transfers', 'controls:adjustments', 'controls:payments', 'controls:payroll', 'controls:refunds', 'customer:return', 'customer:refund']) || preg_match('/:(receive|complete|dispatch|deliver|receipt|issue|approve)$/', $action);
             if ($financial && isset($d['date'])) {
                 $this->fail(DB::table('financial_periods')->where('company_id', $this->company)->where('locked', true)->where('starts_on', '<=', $d['date'])->where('ends_on', '>=', $d['date'])->exists(), 'date', 'This accounting period is locked.');
             }
@@ -428,7 +428,7 @@ class Operations
         return ['id' => $id];
     }
 
-    public function work(array $d): array
+    public function work(array $d, ?string $suffix = null): array
     {
         $employee = $this->row('employees', $d['employee_id']);
         $this->warehouse($employee->warehouse_id);
@@ -445,7 +445,7 @@ class Operations
         $this->fail($rate === null, 'rate', 'Enter the agreed rate for this job, or configure a matching employee rate.');
         $amount = Decimal::multiply($rate, $d['quantity']);
         $this->fail(bccomp($amount, '0', 2) <= 0, 'rate', 'Wage accrual must be positive.');
-        $cost = $this->cost([...$d, 'amount' => $amount, 'description' => 'Labour: '.$employee->name.' / '.$d['job_type'], 'category' => 'labour'], $employee->id);
+        $cost = $this->cost([...$d, 'amount' => $amount, 'description' => 'Labour: '.$employee->name.' / '.$d['job_type'], 'category' => 'labour'], $employee->id, $suffix);
         $id = $this->insert('work_entries', ['warehouse_id' => $d['warehouse_id'], 'employee_id' => $employee->id, 'cost_id' => $cost['id'], 'date' => $d['date'], 'job_type' => $d['job_type'], 'basis' => $d['basis'], 'quantity' => $d['quantity'], 'rate' => $rate, 'amount' => $amount]);
 
         return ['id' => $id];

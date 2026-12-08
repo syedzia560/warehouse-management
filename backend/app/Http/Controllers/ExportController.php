@@ -10,6 +10,26 @@ use Illuminate\Support\Facades\DB;
 
 class ExportController extends Controller
 {
+    public function labels(Request $r)
+    {
+        abort_unless($r->user()->canDo('operations.view'), 403);
+        $d = $r->validate(['ids' => 'required|string|regex:/^[0-9]+(,[0-9]+){0,49}$/']);
+        $ops = new Operations($r->user());
+        $ids = array_values(array_unique(array_map('intval', explode(',', $d['ids']))));
+        $cards = '';
+        foreach ($ids as $id) {
+            $b = $ops->row('inventory_batches', $id);
+            $ops->warehouse($b->warehouse_id);
+            $species = DB::table('species')->where('id', $b->species_id)->value('name');
+            $svg = BatchQr::svg('HIDES:BATCH:'.$id);
+            $ref = htmlspecialchars($b->reference, ENT_QUOTES, 'UTF-8');
+            $meta = htmlspecialchars(trim(($species ?? '').($b->grade ? ' · Grade '.$b->grade : '')), ENT_QUOTES, 'UTF-8');
+            $cards .= '<article class="card"><h2>'.$ref.'</h2><p class="meta">'.$meta.'</p>'.$svg.'<p class="code">HIDES:BATCH:'.$id.'</p></article>';
+        }
+
+        return response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Batch labels ('.count($ids).')</title><style>body{font:15px sans-serif;margin:16px}.bar{margin-bottom:14px;display:flex;gap:10px;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64mm,1fr));gap:10mm}.card{border:1px solid #cbd5e1;border-radius:8px;padding:10px;text-align:center;break-inside:avoid}svg{width:46mm;height:46mm}.meta{color:#475569;margin:4px 0 8px;font-size:12px}.code{font-family:monospace;font-size:12px;margin:6px 0 0}@media print{.bar{display:none}}</style><div class="bar"><button onclick="window.print()">Print '.count($ids).' labels / Save PDF</button></div><div class="grid">'.$cards.'</div></html>')->header('Cache-Control', 'private, no-store');
+    }
+
     public function label(Request $r, int $id)
     {
         abort_unless($r->user()->canDo('operations.view'), 403);

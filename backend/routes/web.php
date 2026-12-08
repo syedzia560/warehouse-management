@@ -29,6 +29,7 @@ Route::prefix('api')->group(function () {
         Route::post('/shipments/{id}/requirements', [ShipmentDocumentController::class, 'requirement']);
         Route::post('/shipment-documents/{id}/verify', [ShipmentDocumentController::class, 'verify']);
         Route::get('/shipment-documents/{id}/download', [ShipmentDocumentController::class, 'download']);
+        Route::get('/batch-labels', [ExportController::class, 'labels']);
         Route::get('/batch-labels/{id}', [ExportController::class, 'label']);
         Route::get('/exports/report/{format}', [ExportController::class, 'report']);
         Route::get('/exports/{resource}/{id}/{format}', [ExportController::class, 'document']);
@@ -44,6 +45,8 @@ Route::prefix('api')->group(function () {
         Route::get('/ops/options', [OperationsController::class, 'options']);
         Route::get('/ops/report', [OperationsController::class, 'report']);
         Route::get('/ops/employees/{id}/statement', [OperationsController::class, 'statement']);
+        Route::post('/ops/attendance/bulk', [OperationsController::class, 'bulkAttendance']);
+        Route::post('/ops/work/bulk', [OperationsController::class, 'bulkWork']);
         Route::get('/ops/{resource}', [OperationsController::class, 'index']);
         Route::get('/ops/{resource}/{id}', [OperationsController::class, 'show']);
         Route::post('/ops/{resource}', [OperationsController::class, 'store']);

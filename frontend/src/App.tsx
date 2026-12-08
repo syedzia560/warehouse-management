@@ -48,6 +48,7 @@ import {
   Building2,
   CheckCircle2,
   AlertCircle,
+  QrCode,
 } from "lucide-react";
 import { api, ApiError, money, date, today, type Row } from "./api";
 const iconSize = 18;
@@ -406,6 +407,66 @@ export default function App() {
   );
   const [revision, setRevision] = useState(0);
   const [toast, setToast] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanInput, setScanInput] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scannedBatch, setScannedBatch] = useState<Row | null>(null);
+  const openScannedBatch = async (raw: string) => {
+    const match = /^HIDES:BATCH:([0-9]+)$/.exec(raw.trim());
+    if (!match) {
+      setScanError("Scan or enter a valid HIDES:BATCH:<id> label.");
+      return;
+    }
+    setScanBusy(true);
+    setScanError("");
+    try {
+      const batch = await api<Row>("/ops/batches/" + match[1]);
+      setScanOpen(false);
+      setScanInput("");
+      setScannedBatch(batch);
+    } catch (e) {
+      setScanError((e as Error).message);
+      setToast((e as Error).message);
+    } finally {
+      setScanBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!context?.company || !context.permissions.includes("operations.view")) {
+      return;
+    }
+    let buffer = "";
+    let lastTime = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) return;
+      const now = Date.now();
+      if (now - lastTime > 120) buffer = "";
+      lastTime = now;
+      if (e.key === "Enter") {
+        if (/^HIDES:BATCH:[0-9]+$/.test(buffer.trim())) {
+          e.preventDefault();
+          void openScannedBatch(buffer.trim());
+        }
+        buffer = "";
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        buffer += e.key;
+        if (buffer.length > 40) buffer = "";
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [context]);
   const load = async () => {
     try {
       await api("/session");
@@ -779,6 +840,20 @@ export default function App() {
               navigate={navigate}
               launch={launch}
             />
+            {can("operations.view") && (
+              <button
+                className="icon-btn"
+                aria-label="Scan batch QR"
+                title="Scan or enter batch QR label"
+                onClick={() => {
+                  setScanError("");
+                  setScanInput("");
+                  setScanOpen(true);
+                }}
+              >
+                <QrCode size={19} />
+              </button>
+            )}
             <span className="timezone">Asia/Dubai</span>
             <span className="connection">
               <span className="live-dot" /> Connected
@@ -895,6 +970,167 @@ export default function App() {
           </span>
         </footer>
       </div>
+      {scanOpen && (
+        <Modal title="Scan batch QR label" onClose={() => setScanOpen(false)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void openScannedBatch(scanInput);
+            }}
+          >
+            <div className="modal-body">
+              <FieldInput
+                field={{
+                  key: "scan",
+                  label: "Batch QR code (e.g. HIDES:BATCH:123)",
+                  required: true,
+                }}
+                value={scanInput}
+                onChange={setScanInput}
+              />
+              {scanError && (
+                <div className="error" role="alert">
+                  {scanError}
+                </div>
+              )}
+            </div>
+            <footer>
+              <Button secondary onClick={() => setScanOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={scanBusy}>
+                {scanBusy ? "Loading…" : "Open batch"}
+              </Button>
+            </footer>
+          </form>
+        </Modal>
+      )}
+      {scannedBatch && (
+        <Modal
+          title={scannedBatch.reference + " · Quick actions"}
+          onClose={() => setScannedBatch(null)}
+        >
+          <div className="modal-body">
+            <dl className="operation-summary">
+              <div>
+                <dt>Warehouse</dt>
+                <dd>{scannedBatch.warehouse}</dd>
+              </div>
+              <div>
+                <dt>Species &amp; grade</dt>
+                <dd>
+                  {scannedBatch.species}
+                  {scannedBatch.grade ? " · " + scannedBatch.grade : ""}
+                </dd>
+              </div>
+              <div>
+                <dt>Condition</dt>
+                <dd>{scannedBatch.status}</dd>
+              </div>
+              <div>
+                <dt>Available stock</dt>
+                <dd>
+                  {scannedBatch.available_pieces} pcs ·{" "}
+                  {scannedBatch.available_kg} kg
+                </dd>
+              </div>
+            </dl>
+            <div className="scan-actions">
+              {scannedBatch.status === "raw" &&
+                Number(scannedBatch.available_pieces) > 0 &&
+                can("operations.manage") && (
+                  <Button
+                    onClick={() => {
+                      const b = scannedBatch;
+                      setScannedBatch(null);
+                      launch({
+                        page: "ops-processing",
+                        preset: {
+                          warehouse_id: b.warehouse_id,
+                          inputs: [
+                            {
+                              batch_id: b.id,
+                              pieces: String(b.available_pieces),
+                              weight_kg: String(b.available_kg),
+                            },
+                          ],
+                        },
+                      });
+                    }}
+                  >
+                    Start processing
+                  </Button>
+                )}
+              {scannedBatch.status === "preserved" &&
+                Number(scannedBatch.available_pieces) > 0 &&
+                can("finance.post") &&
+                can("shipments.manage") && (
+                  <Button
+                    onClick={() => {
+                      const b = scannedBatch;
+                      setScannedBatch(null);
+                      launch({
+                        page: "ops-containers",
+                        preset: {
+                          warehouse_id: b.warehouse_id,
+                          items: [
+                            {
+                              batch_id: b.id,
+                              pieces: String(b.available_pieces),
+                              weight_kg: String(b.available_kg),
+                            },
+                          ],
+                        },
+                      });
+                    }}
+                  >
+                    Ship in container
+                  </Button>
+                )}
+              {context.warehouses.length > 1 &&
+                Number(scannedBatch.available_pieces) > 0 &&
+                can("operations.manage") && (
+                  <Button
+                    secondary
+                    onClick={() => {
+                      const b = scannedBatch;
+                      setScannedBatch(null);
+                      launch({
+                        page: "ops-transfers",
+                        preset: {
+                          warehouse_id: b.warehouse_id,
+                          batch_id: b.id,
+                          pieces: String(b.available_pieces),
+                          weight_kg: String(b.available_kg),
+                        },
+                      });
+                    }}
+                  >
+                    Transfer warehouse
+                  </Button>
+                )}
+              <a
+                className="button secondary"
+                target="_blank"
+                rel="noreferrer"
+                href={"/api/batch-labels/" + scannedBatch.id}
+              >
+                Print QR label
+              </a>
+              <Button
+                secondary
+                onClick={() => {
+                  const b = scannedBatch;
+                  setScannedBatch(null);
+                  launch({ page: "ops-batches", action: "view", row: b });
+                }}
+              >
+                Full history
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {toast && (
         <div role="status" className="toast">
           <CheckCircle2 size={18} />

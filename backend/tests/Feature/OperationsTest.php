@@ -613,4 +613,82 @@ class OperationsTest extends TestCase
         $this->getJson('/api/ops/report')->assertForbidden();
         $this->patchJson('/api/settings', ['name' => 'Nope', 'address' => 'Nope', 'vat_registered' => false, 'financial_year_month' => 1])->assertForbidden();
     }
+
+    public function test_tier_two_bulk_attendance_bulk_work_and_multi_batch_labels_enforce_warehouse_isolation(): void
+    {
+        $empA2 = $this->create('employees', ['warehouse_id' => $this->a, 'name' => 'Worker A2', 'job_title' => 'Salter', 'starts_on' => '2026-12-01', 'payment_basis' => 'piece', 'rate' => '1.50']);
+        $empB = $this->create('employees', ['warehouse_id' => $this->b, 'name' => 'Worker B', 'job_title' => 'Salter', 'starts_on' => '2026-12-01', 'payment_basis' => 'piece', 'rate' => '2.00']);
+
+        // Bulk attendance in Warehouse A succeeds atomically and updates idempotently.
+        $attPayload = [
+            'idempotency_key' => $this->key(),
+            'warehouse_id' => $this->a,
+            'date' => '2026-12-03',
+            'entries' => [
+                ['employee_id' => $this->employee, 'hours' => '8.00', 'notes' => 'Morning shift'],
+                ['employee_id' => $empA2, 'hours' => '7.50'],
+            ],
+        ];
+        $this->postJson('/api/ops/attendance/bulk', $attPayload)->assertCreated()->assertJsonPath('count', 2);
+        $this->postJson('/api/ops/attendance/bulk', $attPayload)->assertCreated()->assertJsonPath('count', 2);
+        $this->assertDatabaseCount('employee_attendance', 2);
+
+        // Cross-warehouse employee in bulk attendance fails atomically.
+        $this->postJson('/api/ops/attendance/bulk', [
+            'idempotency_key' => $this->key(),
+            'warehouse_id' => $this->a,
+            'date' => '2026-12-04',
+            'entries' => [
+                ['employee_id' => $this->employee, 'hours' => '8'],
+                ['employee_id' => $empB, 'hours' => '8'],
+            ],
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('employee_attendance', 2);
+
+        // Bulk work accrues multiple employees in one atomic request with distinct balanced journals.
+        $workPayload = [
+            'idempotency_key' => $this->key(),
+            'warehouse_id' => $this->a,
+            'date' => '2026-12-03',
+            'job_type' => 'Salting',
+            'basis' => 'piece',
+            'entries' => [
+                ['employee_id' => $this->employee, 'quantity' => '10', 'rate' => '2.00'],
+                ['employee_id' => $empA2, 'quantity' => '20'],
+            ],
+        ];
+        $this->postJson('/api/ops/work/bulk', $workPayload)->assertCreated()->assertJsonPath('count', 2);
+        $this->postJson('/api/ops/work/bulk', $workPayload)->assertCreated()->assertJsonPath('count', 2);
+        $this->assertDatabaseCount('work_entries', 2);
+        $this->assertEquals('20.00', (new Operations($this->owner))->employeeBalance($this->employee, $this->a)['accrued']);
+        $this->assertEquals('30.00', (new Operations($this->owner))->employeeBalance($empA2, $this->a)['accrued']);
+
+        // Cross-warehouse employee in bulk work rolls back the entire batch.
+        $this->postJson('/api/ops/work/bulk', [
+            'idempotency_key' => $this->key(),
+            'warehouse_id' => $this->a,
+            'date' => '2026-12-03',
+            'job_type' => 'Salting',
+            'basis' => 'piece',
+            'entries' => [
+                ['employee_id' => $this->employee, 'quantity' => '5', 'rate' => '1.00'],
+                ['employee_id' => $empB, 'quantity' => '5', 'rate' => '1.00'],
+            ],
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('work_entries', 2);
+
+        // Multi-batch QR label print sheet enforces warehouse isolation.
+        $batchA = $this->receive($this->trip());
+        $tripB = $this->create('trips', ['warehouse_id' => $this->b, 'date' => '2026-12-01', 'driver_id' => $empB, 'vehicle_id' => $this->vehicle, 'allocation_basis' => 'pieces', 'pickups' => [['supplier_id' => $this->supplier, 'species_id' => $this->species, 'collected_pieces' => 5, 'collected_kg' => '10', 'purchase_basis' => 'free', 'rate' => '0']]]);
+        $itemB = DB::table('collection_items')->where('trip_id', $tripB)->value('id');
+        $this->postJson('/api/ops/trips/'.$tripB.'/receive', ['idempotency_key' => $this->key(), 'date' => '2026-12-02', 'location_id' => $this->locB, 'items' => [['collection_item_id' => $itemB, 'received_pieces' => 5, 'accepted_pieces' => 5, 'received_kg' => '10', 'accepted_kg' => '10']]])->assertOk();
+        $batchB = DB::table('inventory_batches')->where('warehouse_id', $this->b)->value('id');
+
+        $this->get('/api/batch-labels?ids='.$batchA.','.$batchB)->assertOk()->assertSee('HIDES:BATCH:'.$batchA)->assertSee('HIDES:BATCH:'.$batchB);
+
+        $mgrRole = DB::table('roles')->where('name', 'Warehouse Manager')->value('id');
+        $mgrA = User::find($this->postJson('/api/users', ['name' => 'Mgr A', 'email' => 'mgra-labels@example.test', 'password' => 'StrongPass1234', 'role_id' => $mgrRole, 'all_warehouses' => false, 'warehouse_ids' => [$this->a]])->assertCreated()->json('id'));
+        $this->actingAs($mgrA)->get('/api/batch-labels?ids='.$batchA)->assertOk()->assertSee('HIDES:BATCH:'.$batchA);
+        $this->get('/api/batch-labels?ids='.$batchA.','.$batchB)->assertForbidden();
+    }
 }

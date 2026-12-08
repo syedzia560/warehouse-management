@@ -359,11 +359,21 @@ export function OperationsPage({
   } | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
   const [tick, setTick] = useState(0);
+  const [bulkMode, setBulkMode] = useState<"attendance" | "work" | null>(null);
+  const [selectedBatches, setSelectedBatches] = useState<number[]>([]);
+  const [quickLot, setQuickLot] = useState("");
+  const [quickQty, setQuickQty] = useState("");
+  const [quickPurpose, setQuickPurpose] = useState("Daily salting");
+  const [quickBusy, setQuickBusy] = useState(false);
   const can = (p: string) => context.permissions.includes(p);
   useEffect(() => {
     setWarehouse(activeWarehouse);
     setPage(1);
+    setSelectedBatches([]);
   }, [activeWarehouse, resource]);
+  useEffect(() => {
+    setSelectedBatches([]);
+  }, [page, revision, tick]);
   useEffect(() => {
     api("/ops/options")
       .then(setOptions)
@@ -498,22 +508,34 @@ export function OperationsPage({
           <p>{config.detail}</p>
         </div>
         {config.create && can(config.create) && options && (
-          <Button onClick={() => setDialog({ resource })}>
-            <Plus size={16} />{" "}
-            {resource === "work"
-              ? "Record earnings"
-              : resource === "employee-payments"
-                ? "Record payment"
-                : resource === "material-lots"
-                  ? "Receive materials"
-                  : resource === "processing"
-                    ? "Start processing"
-                    : resource === "containers"
-                      ? "Prepare container"
-                      : resource === "sales"
-                        ? "Confirm sale"
-                        : "Add record"}
-          </Button>
+          <div className="heading-actions">
+            {resource === "attendance" && (
+              <Button secondary onClick={() => setBulkMode("attendance")}>
+                Bulk daily sheet
+              </Button>
+            )}
+            {resource === "work" && (
+              <Button secondary onClick={() => setBulkMode("work")}>
+                Bulk job / piece sheet
+              </Button>
+            )}
+            <Button onClick={() => setDialog({ resource })}>
+              <Plus size={16} />{" "}
+              {resource === "work"
+                ? "Record earnings"
+                : resource === "employee-payments"
+                  ? "Record payment"
+                  : resource === "material-lots"
+                    ? "Receive materials"
+                    : resource === "processing"
+                      ? "Start processing"
+                      : resource === "containers"
+                        ? "Prepare container"
+                        : resource === "sales"
+                          ? "Confirm sale"
+                          : "Add record"}
+            </Button>
+          </div>
         )}
       </div>
       {["work", "employee-payments"].includes(resource) && (
@@ -557,6 +579,153 @@ export function OperationsPage({
           </label>
           <Button type="submit">Open batch</Button>
         </form>
+      )}
+      {resource === "material-lots" &&
+        can("operations.manage") &&
+        options &&
+        (options.material_lots ?? []).length > 0 && (
+          <form
+            className="quick-issue-bar panel"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!quickLot || !quickQty) return;
+              setQuickBusy(true);
+              setError("");
+              try {
+                await api("/ops/material-lots/" + quickLot + "/issue", "POST", {
+                  idempotency_key: crypto.randomUUID(),
+                  date: today(),
+                  quantity: quickQty,
+                  purpose: quickPurpose || "Daily salting",
+                });
+                setQuickQty("");
+                setTick((t) => t + 1);
+                changed("Material usage recorded.");
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                setQuickBusy(false);
+              }
+            }}
+          >
+            <strong>Quick issue</strong>
+            <select
+              aria-label="Quick issue lot"
+              required
+              value={quickLot}
+              onChange={(e) => setQuickLot(e.target.value)}
+            >
+              <option value="">Select lot…</option>
+              {(options.material_lots ?? [])
+                .filter(
+                  (l: Row) =>
+                    !warehouse || l.warehouse_id === Number(warehouse),
+                )
+                .map((l: Row) => (
+                  <option key={l.id} value={l.id}>
+                    {l.reference} · {l.material} ({l.quantity} {l.unit})
+                  </option>
+                ))}
+            </select>
+            <input
+              aria-label="Quick issue quantity"
+              type="number"
+              step="0.001"
+              min="0.001"
+              required
+              placeholder="Qty"
+              value={quickQty}
+              onChange={(e) => setQuickQty(e.target.value)}
+            />
+            <input
+              aria-label="Quick issue purpose"
+              type="text"
+              required
+              placeholder="Purpose"
+              value={quickPurpose}
+              onChange={(e) => setQuickPurpose(e.target.value)}
+            />
+            <Button type="submit" disabled={quickBusy}>
+              {quickBusy ? "Issuing…" : "Issue now"}
+            </Button>
+          </form>
+        )}
+      {resource === "batches" && selectedBatches.length > 0 && (
+        <div className="bulk-bar">
+          <strong>{selectedBatches.length} batches selected</strong>
+          <div className="bulk-bar-actions">
+            {(() => {
+              const picked = rows.filter((r) => selectedBatches.includes(r.id));
+              const sameWarehouse =
+                picked.length > 0 &&
+                picked.every((r) => r.warehouse_id === picked[0].warehouse_id);
+              const allRaw = picked.every((r) => r.status === "raw");
+              const allPreserved = picked.every(
+                (r) => r.status === "preserved",
+              );
+              return (
+                <>
+                  {sameWarehouse &&
+                    allRaw &&
+                    can("operations.manage") &&
+                    launch && (
+                      <Button
+                        onClick={() =>
+                          launch({
+                            page: "ops-processing",
+                            preset: {
+                              warehouse_id: picked[0].warehouse_id,
+                              inputs: picked.map((b) => ({
+                                batch_id: b.id,
+                                pieces: String(b.available_pieces),
+                                weight_kg: String(b.available_kg),
+                              })),
+                            },
+                          })
+                        }
+                      >
+                        Process {picked.length} batches
+                      </Button>
+                    )}
+                  {sameWarehouse &&
+                    allPreserved &&
+                    can("finance.post") &&
+                    can("shipments.manage") &&
+                    launch && (
+                      <Button
+                        onClick={() =>
+                          launch({
+                            page: "ops-containers",
+                            preset: {
+                              warehouse_id: picked[0].warehouse_id,
+                              items: picked.map((b) => ({
+                                batch_id: b.id,
+                                pieces: String(b.available_pieces),
+                                weight_kg: String(b.available_kg),
+                              })),
+                            },
+                          })
+                        }
+                      >
+                        Ship {picked.length} batches
+                      </Button>
+                    )}
+                </>
+              );
+            })()}
+            <a
+              className="button secondary"
+              target="_blank"
+              rel="noreferrer"
+              href={"/api/batch-labels?ids=" + selectedBatches.join(",")}
+            >
+              Print {selectedBatches.length} QR labels
+            </a>
+            <Button secondary onClick={() => setSelectedBatches([])}>
+              Clear
+            </Button>
+          </div>
+        </div>
       )}
       <section className="panel">
         <div className="table-toolbar">
@@ -604,6 +773,26 @@ export function OperationsPage({
             <table>
               <thead>
                 <tr>
+                  {resource === "batches" && (
+                    <th style={{ width: 34 }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all available batches"
+                        checked={
+                          rows.some((r) => Number(r.available_pieces) > 0) &&
+                          rows
+                            .filter((r) => Number(r.available_pieces) > 0)
+                            .every((r) => selectedBatches.includes(r.id))
+                        }
+                        onChange={(e) => {
+                          const availIds = rows
+                            .filter((r) => Number(r.available_pieces) > 0)
+                            .map((r) => r.id);
+                          setSelectedBatches(e.target.checked ? availIds : []);
+                        }}
+                      />
+                    </th>
+                  )}
                   {columns.map(([k, title]) => (
                     <th key={k}>{title}</th>
                   ))}
@@ -613,6 +802,23 @@ export function OperationsPage({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
+                    {resource === "batches" && (
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={"Select batch " + row.reference}
+                          disabled={Number(row.available_pieces) <= 0}
+                          checked={selectedBatches.includes(row.id)}
+                          onChange={(e) =>
+                            setSelectedBatches((s) =>
+                              e.target.checked
+                                ? [...s, row.id]
+                                : s.filter((id) => id !== row.id),
+                            )
+                          }
+                        />
+                      </td>
+                    )}
                     {columns.map(([key]) => (
                       <td
                         key={key}
@@ -802,6 +1008,20 @@ export function OperationsPage({
           </div>
         </div>
       </section>
+      {bulkMode && options && (
+        <BulkSheetModal
+          mode={bulkMode}
+          warehouse={warehouse}
+          options={options}
+          context={context}
+          saved={(msg) => {
+            setBulkMode(null);
+            setTick((t) => t + 1);
+            changed(msg);
+          }}
+          close={() => setBulkMode(null)}
+        />
+      )}
       {dialog && options && (
         <OperationForm
           {...dialog}
@@ -2024,13 +2244,29 @@ function OperationDetail({
   jobRate: () => void;
 }) {
   const [statement, setStatement] = useState<Row | null>(null);
+  const [docsData, setDocsData] = useState<Row | null>(null);
+  const [docKind, setDocKind] = useState("bill_of_lading");
+  const [docExpires, setDocExpires] = useState("");
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docNote, setDocNote] = useState("");
+  const [docBusy, setDocBusy] = useState(false);
   const [error, setError] = useState("");
   const finance = context.permissions.includes("finance.view");
+  const canManageShip = context.permissions.includes("shipments.manage");
+  const canDispatch = context.permissions.includes("shipments.dispatch");
+  const loadDocs = () => {
+    if (resource === "containers") {
+      api("/shipments/" + row.id + "/documents")
+        .then(setDocsData)
+        .catch((e) => setError(e.message));
+    }
+  };
   useEffect(() => {
     if (resource === "employees")
       api("/ops/employees/" + row.id + "/statement")
         .then(setStatement)
         .catch((e) => setError(e.message));
+    if (resource === "containers") loadDocs();
   }, [resource, row.id]);
   const overview: Record<string, string> =
     resource === "bills"
@@ -2285,6 +2521,160 @@ function OperationDetail({
               shipment expenses. Warehouse net profit also includes warehouse
               overhead, abnormal losses and exchange differences.
             </p>
+            {docsData && (
+              <section className="doc-checklist">
+                <h3>Export documents &amp; checklist</h3>
+                {docsData.requirements?.length > 0 && (
+                  <div className="doc-reqs">
+                    {docsData.requirements.map((req: Row) => {
+                      const ok = (docsData.documents ?? []).some(
+                        (d: Row) => d.kind === req.kind && d.verified_at,
+                      );
+                      return (
+                        <span
+                          key={req.id}
+                          className={"status " + (ok ? "" : "neutral")}
+                        >
+                          {req.kind}:{" "}
+                          {req.required
+                            ? ok
+                              ? "Verified"
+                              : "Required"
+                            : "Optional"}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                {(docsData.documents ?? []).map((d: Row) => (
+                  <div key={d.id} className="doc-row">
+                    <div>
+                      <a href={"/api/shipment-documents/" + d.id + "/download"}>
+                        {d.original_name}
+                      </a>
+                      <small>
+                        {d.kind} · {d.verified_at ? "Verified" : "Unverified"}
+                        {d.expires_on ? " · Exp " + date(d.expires_on) : ""}
+                      </small>
+                    </div>
+                    {canDispatch && row.status !== "closed" && (
+                      <div className="doc-verify">
+                        <input
+                          placeholder="Verification note (10+ chars)"
+                          value={docNote}
+                          onChange={(e) => setDocNote(e.target.value)}
+                        />
+                        <Button
+                          secondary
+                          disabled={docBusy || docNote.trim().length < 10}
+                          onClick={async () => {
+                            setDocBusy(true);
+                            setError("");
+                            try {
+                              await api(
+                                "/shipment-documents/" + d.id + "/verify",
+                                "POST",
+                                {
+                                  verified: !d.verified_at,
+                                  verification_note: docNote.trim(),
+                                },
+                              );
+                              setDocNote("");
+                              loadDocs();
+                            } catch (err) {
+                              setError((err as Error).message);
+                            } finally {
+                              setDocBusy(false);
+                            }
+                          }}
+                        >
+                          {d.verified_at ? "Revoke" : "Verify"}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {canManageShip && row.status !== "closed" && (
+                  <form
+                    className="doc-upload-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!docFile) {
+                        setError("Choose a PDF, JPG, or PNG file.");
+                        return;
+                      }
+                      setDocBusy(true);
+                      setError("");
+                      try {
+                        const fd = new FormData();
+                        fd.append("file", docFile);
+                        fd.append("kind", docKind);
+                        if (docExpires) fd.append("expires_on", docExpires);
+                        await api(
+                          "/shipments/" + row.id + "/documents",
+                          "POST",
+                          fd,
+                        );
+                        setDocFile(null);
+                        setDocExpires("");
+                        loadDocs();
+                      } catch (err) {
+                        setError((err as Error).message);
+                      } finally {
+                        setDocBusy(false);
+                      }
+                    }}
+                  >
+                    <input
+                      aria-label="Document type key"
+                      value={docKind}
+                      onChange={(e) => setDocKind(e.target.value)}
+                      placeholder="bill_of_lading"
+                      required
+                    />
+                    <input
+                      aria-label="Document expiry date"
+                      type="date"
+                      value={docExpires}
+                      onChange={(e) => setDocExpires(e.target.value)}
+                    />
+                    <input
+                      aria-label="Shipment document file"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
+                    />
+                    <Button type="submit" disabled={docBusy}>
+                      Upload
+                    </Button>
+                    {canDispatch && row.status === "reserved" && (
+                      <Button
+                        secondary
+                        disabled={docBusy}
+                        onClick={async () => {
+                          setDocBusy(true);
+                          setError("");
+                          try {
+                            await api(
+                              "/shipments/" + row.id + "/requirements",
+                              "POST",
+                              { kind: docKind, required: true },
+                            );
+                            loadDocs();
+                          } catch (err) {
+                            setError((err as Error).message);
+                          } finally {
+                            setDocBusy(false);
+                          }
+                        }}
+                      >
+                        Require
+                      </Button>
+                    )}
+                  </form>
+                )}
+              </section>
+            )}
           </>
         )}
         {resource === "batches" && (
@@ -2395,6 +2785,292 @@ function OperationDetail({
     </Modal>
   );
 }
+function BulkSheetModal({
+  mode,
+  warehouse,
+  options,
+  context,
+  saved,
+  close,
+}: {
+  mode: "attendance" | "work";
+  warehouse: string;
+  options: Row;
+  context: Context;
+  saved: (msg: string) => void;
+  close: () => void;
+}) {
+  const [wh, setWh] = useState<string>(
+    warehouse || String(options.warehouses[0]?.id ?? ""),
+  );
+  const [entryDate, setEntryDate] = useState(today());
+  const [jobType, setJobType] = useState("Salting & handling");
+  const [basis, setBasis] = useState("piece");
+  const [targetType, setTargetType] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [rowsState, setRowsState] = useState<
+    Record<number, { value: string; extra: string }>
+  >({});
+  const [key] = useState(crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const employees = (options.employees ?? []).filter(
+    (e: Row) => !wh || e.warehouse_id === Number(wh),
+  );
+  const setRowField = (
+    empId: number,
+    field: "value" | "extra",
+    val: string,
+  ) => {
+    setRowsState((prev) => ({
+      ...prev,
+      [empId]: {
+        value: prev[empId]?.value ?? "",
+        extra: prev[empId]?.extra ?? "",
+        [field]: val,
+      },
+    }));
+  };
+  const fillAllHours = (hours: string) => {
+    const next: Record<number, { value: string; extra: string }> = {};
+    for (const e of employees) {
+      next[e.id] = { value: hours, extra: rowsState[e.id]?.extra ?? "" };
+    }
+    setRowsState(next);
+  };
+
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (mode === "attendance") {
+        const entries = employees
+          .filter((e: Row) => (rowsState[e.id]?.value ?? "") !== "")
+          .map((e: Row) => ({
+            employee_id: e.id,
+            hours: rowsState[e.id].value,
+            notes: rowsState[e.id].extra || null,
+          }));
+        if (!entries.length) {
+          throw new Error("Enter hours for at least one employee.");
+        }
+        const res = await api("/ops/attendance/bulk", "POST", {
+          idempotency_key: key,
+          warehouse_id: Number(wh),
+          date: entryDate,
+          entries,
+        });
+        saved(`Attendance recorded for ${res.count} employees.`);
+      } else {
+        const entries = employees
+          .filter((e: Row) => Number(rowsState[e.id]?.value ?? 0) > 0)
+          .map((e: Row) => ({
+            employee_id: e.id,
+            quantity: rowsState[e.id].value,
+            ...(rowsState[e.id]?.extra ? { rate: rowsState[e.id].extra } : {}),
+          }));
+        if (!entries.length) {
+          throw new Error("Enter units (> 0) for at least one employee.");
+        }
+        const res = await api("/ops/work/bulk", "POST", {
+          idempotency_key: key,
+          warehouse_id: Number(wh),
+          date: entryDate,
+          job_type: jobType,
+          basis,
+          ...(targetType && targetId ? { [targetType]: Number(targetId) } : {}),
+          entries,
+        });
+        saved(`Accrued earnings for ${res.count} employees.`);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={
+        mode === "attendance"
+          ? "Bulk daily attendance sheet"
+          : "Bulk job / piecework sheet"
+      }
+      onClose={close}
+    >
+      <form onSubmit={submit}>
+        <div className="modal-body">
+          <div className="form-grid">
+            {context.is_super_admin && (
+              <FieldInput
+                field={{
+                  key: "wh",
+                  label: "Warehouse",
+                  type: "select",
+                  required: true,
+                  options: options.warehouses.map((w: Row) => ({
+                    value: w.id,
+                    label: w.name,
+                  })),
+                }}
+                value={wh}
+                onChange={(v) => {
+                  setWh(v);
+                  setRowsState({});
+                }}
+              />
+            )}
+            <FieldInput
+              field={{ key: "date", label: "Date", type: "date", required: true }}
+              value={entryDate}
+              onChange={setEntryDate}
+            />
+            {mode === "work" && (
+              <>
+                <FieldInput
+                  field={{ key: "job_type", label: "Job type", required: true }}
+                  value={jobType}
+                  onChange={setJobType}
+                />
+                <FieldInput
+                  field={{
+                    key: "basis",
+                    label: "Payment basis",
+                    type: "select",
+                    required: true,
+                    options: (options.bases ?? [])
+                      .filter((b: string) => b !== "monthly")
+                      .map((b: string) => ({ value: b, label: label(b) })),
+                  }}
+                  value={basis}
+                  onChange={setBasis}
+                />
+                <FieldInput
+                  field={{
+                    key: "target_type",
+                    label: "Allocate to (optional)",
+                    type: "select",
+                    options: [
+                      { value: "trip_id", label: "Collection trip" },
+                      { value: "processing_id", label: "Processing job" },
+                      { value: "container_id", label: "Container shipment" },
+                    ],
+                  }}
+                  value={targetType}
+                  onChange={(v) => {
+                    setTargetType(v);
+                    setTargetId("");
+                  }}
+                />
+                {targetType && (
+                  <FieldInput
+                    field={{
+                      key: "target_id",
+                      label: "Target reference",
+                      type: "select",
+                      required: true,
+                      options: (
+                        options[
+                          targetType === "trip_id"
+                            ? "trips"
+                            : targetType === "processing_id"
+                              ? "processing"
+                              : "containers"
+                        ] ?? []
+                      )
+                        .filter((r: Row) => !wh || r.warehouse_id === Number(wh))
+                        .map((r: Row) => ({
+                          value: r.id,
+                          label: r.reference,
+                        })),
+                    }}
+                    value={targetId}
+                    onChange={setTargetId}
+                  />
+                )}
+              </>
+            )}
+          </div>
+          {mode === "attendance" && employees.length > 0 && (
+            <div className="drawer-actions">
+              <Button secondary onClick={() => fillAllHours("8")}>
+                Fill all 8h
+              </Button>
+              <Button secondary onClick={() => fillAllHours("0")}>
+                Fill all 0h
+              </Button>
+            </div>
+          )}
+          <div className="table-scroll">
+            <table className="bulk-sheet-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>{mode === "attendance" ? "Hours" : "Units"}</th>
+                  <th>
+                    {mode === "attendance" ? "Notes" : "Override rate AED"}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {employees.map((e: Row) => (
+                  <tr key={e.id}>
+                    <td>
+                      <strong>{e.name}</strong>
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        step={mode === "attendance" ? "0.25" : "0.001"}
+                        min="0"
+                        max={mode === "attendance" ? "24" : undefined}
+                        placeholder={mode === "attendance" ? "8" : "0"}
+                        value={rowsState[e.id]?.value ?? ""}
+                        onChange={(ev) =>
+                          setRowField(e.id, "value", ev.target.value)
+                        }
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type={mode === "attendance" ? "text" : "number"}
+                        step={mode === "attendance" ? undefined : "0.01"}
+                        min={mode === "attendance" ? undefined : "0"}
+                        placeholder={
+                          mode === "attendance" ? "Optional note" : "Auto rate"
+                        }
+                        value={rowsState[e.id]?.extra ?? ""}
+                        onChange={(ev) =>
+                          setRowField(e.id, "extra", ev.target.value)
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!employees.length && (
+              <p className="muted">No active employees in this warehouse.</p>
+            )}
+          </div>
+          <ErrorBox error={error} />
+        </div>
+        <footer>
+          <Button secondary onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy || !employees.length}>
+            {busy ? "Saving…" : "Save all"}
+          </Button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
 export function WarehouseProfit({
   context,
   revision,

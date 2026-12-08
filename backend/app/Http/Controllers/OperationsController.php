@@ -381,6 +381,88 @@ class OperationsController extends Controller
         return response()->json($result, 201);
     }
 
+    public function bulkAttendance(Request $r)
+    {
+        $ops = $this->authorize($r, 'hr.manage');
+        $d = $this->normalize($r->validate([
+            'idempotency_key' => 'required|uuid',
+            'warehouse_id' => 'required|integer',
+            'date' => 'required|date_format:Y-m-d',
+            'entries' => 'required|array|min:1|max:200',
+            'entries.*.employee_id' => 'required|integer|distinct',
+            'entries.*.hours' => 'required|numeric|min:0|max:24|decimal:0,2',
+            'entries.*.notes' => 'nullable|string|max:1000',
+        ]));
+        $result = $ops->execute('bulk:attendance', $d, function () use ($ops, $d, $r) {
+            $ops->warehouse($d['warehouse_id']);
+            $ids = [];
+            foreach ($d['entries'] as $entry) {
+                $e = $ops->row('employees', $entry['employee_id']);
+                $ops->fail($e->warehouse_id !== $d['warehouse_id'] || ! $e->active, 'entries', 'All employees must be active and belong to this warehouse.');
+                DB::table('employee_attendance')->updateOrInsert(
+                    ['employee_id' => $e->id, 'date' => $d['date']],
+                    [
+                        'company_id' => $r->user()->company_id,
+                        'warehouse_id' => $d['warehouse_id'],
+                        'hours' => $entry['hours'],
+                        'notes' => $entry['notes'] ?? null,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]
+                );
+                $id = (int) DB::table('employee_attendance')->where('employee_id', $e->id)->where('date', $d['date'])->value('id');
+                Audit::record('recorded', 'employee_attendance', $id);
+                $ids[] = $id;
+            }
+
+            return ['count' => count($ids), 'ids' => $ids];
+        });
+
+        return response()->json($result, 201);
+    }
+
+    public function bulkWork(Request $r)
+    {
+        $ops = $this->authorize($r, 'hr.manage');
+        $d = $this->normalize($r->validate([
+            'idempotency_key' => 'required|uuid',
+            'warehouse_id' => 'required|integer',
+            'date' => 'required|date_format:Y-m-d',
+            'job_type' => 'required|string|max:100',
+            'basis' => 'required|in:'.self::BASES,
+            'trip_id' => 'nullable|integer',
+            'processing_id' => 'nullable|integer',
+            'container_id' => 'nullable|integer',
+            'entries' => 'required|array|min:1|max:200',
+            'entries.*.employee_id' => 'required|integer|distinct',
+            'entries.*.quantity' => $this->qty(),
+            'entries.*.rate' => ['nullable', ...array_slice($this->money(), 1)],
+        ]));
+        $result = $ops->execute('bulk:work', $d, function () use ($ops, $d) {
+            $ops->warehouse($d['warehouse_id']);
+            $ids = [];
+            foreach (array_values($d['entries']) as $i => $entry) {
+                $created = $ops->work([
+                    'warehouse_id' => $d['warehouse_id'],
+                    'date' => $d['date'],
+                    'job_type' => $d['job_type'],
+                    'basis' => $d['basis'],
+                    'trip_id' => $d['trip_id'] ?? null,
+                    'processing_id' => $d['processing_id'] ?? null,
+                    'container_id' => $d['container_id'] ?? null,
+                    'employee_id' => $entry['employee_id'],
+                    'quantity' => $entry['quantity'],
+                    'rate' => ($entry['rate'] ?? '') === '' ? null : $entry['rate'],
+                ], 'bulk_work_'.$i);
+                $ids[] = $created['id'];
+            }
+
+            return ['count' => count($ids), 'ids' => $ids];
+        });
+
+        return response()->json($result, 201);
+    }
+
     public function action(Request $r, string $resource, int $id, string $action)
     {
         $permission = match ($action) {
