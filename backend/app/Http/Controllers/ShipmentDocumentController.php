@@ -93,8 +93,8 @@ class ShipmentDocumentController extends Controller
         $ops = new Operations($r->user());
         $doc = $ops->row('shipment_documents', $id);
         $ops->warehouse($doc->warehouse_id);
-        abort_unless(Storage::disk('local')->exists($doc->path),404);
+        abort_unless(Storage::disk('local')->exists($doc->path), 404);
 
-        return Storage::disk('local')->download($doc->path,preg_replace('/[^A-Za-z0-9_.-]/','_',$doc->original_name),['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        return Storage::disk('local')->download($doc->path, preg_replace('/[^A-Za-z0-9_.-]/', '_', $doc->original_name), ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
     }
 }

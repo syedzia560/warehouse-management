@@ -120,6 +120,6 @@ class CustomerReturnController extends Controller
             return ['id' => $id];
         });
 
-        return response()->json($result,201);
+        return response()->json($result, 201);
     }
 }

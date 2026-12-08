@@ -26,7 +26,7 @@ class Decimal
             $sum = bcadd($sum, (string) $v, $scale);
         }
 
-return $sum;
+        return $sum;
     }
 
     public static function allocate(string $total, array $weights): array
@@ -42,9 +42,9 @@ return $sum;
             $amount = bccomp((string) $w, '0', 3) === 0 ? '0.00' : (bccomp((string) $w, $remainingWeight, 3) === 0 ? $remaining : self::ratio($remaining, $w, $remainingWeight));
             $result[] = $amount;
             $remaining = bcsub($remaining, $amount, 2);
-            $remainingWeight = bcsub($remainingWeight,(string) $w,3);
+            $remainingWeight = bcsub($remainingWeight, (string) $w, 3);
         }
 
-return $result;
+        return $result;
     }
 }

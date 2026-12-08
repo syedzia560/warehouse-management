@@ -25,7 +25,7 @@ class Totp
             $result .= self::ALPHABET[bindec(str_pad($chunk, 5, '0'))];
         }
 
-return $result;
+        return $result;
     }
 
     private static function decode(string $secret): string
@@ -44,7 +44,7 @@ return $result;
             }
         }
 
-return $result;
+        return $result;
     }
 
     public static function code(string $secret, int $counter, int $digits = 6): string
@@ -98,6 +98,6 @@ return $result;
 
     public static function recoveryCodes(): array
     {
-        return array_map(fn () => bin2hex(random_bytes(10)),range(1,10));
+        return array_map(fn () => bin2hex(random_bytes(10)), range(1, 10));
     }
 }

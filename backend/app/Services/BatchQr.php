@@ -127,6 +127,6 @@ class BatchQr
             $z ^= (($y >> $i) & 1) * $x;
         }
 
-return $z;
+        return $z;
     }
 }

@@ -190,7 +190,7 @@ return new class extends Migration
                 DB::unprepared("CREATE TRIGGER immutable_{$table} BEFORE UPDATE OR DELETE ON {$table} FOR EACH ROW EXECUTE FUNCTION hides_immutable()");
             }
             DB::unprepared(<<<'SQL'
-CREATE FUNCTION hides_approved_control_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION hides_approved_control_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF OLD.status IN ('approved','posted','cancelled') THEN RAISE EXCEPTION 'Approved controls are immutable'; END IF;
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Controls cannot be deleted'; END IF;
@@ -199,13 +199,13 @@ END; $$;
 CREATE TRIGGER immutable_approved_stock_adjustments BEFORE UPDATE OR DELETE ON stock_adjustments FOR EACH ROW EXECUTE FUNCTION hides_approved_control_guard();
 CREATE TRIGGER immutable_approved_material_adjustments BEFORE UPDATE OR DELETE ON material_adjustments FOR EACH ROW EXECUTE FUNCTION hides_approved_control_guard();
 CREATE TRIGGER immutable_posted_payroll BEFORE UPDATE OR DELETE ON payroll_runs FOR EACH ROW EXECUTE FUNCTION hides_approved_control_guard();
-CREATE FUNCTION hides_payroll_line_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION hides_payroll_line_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF EXISTS (SELECT 1 FROM payroll_runs WHERE id=OLD.run_id AND status IN ('posted','cancelled')) OR TG_OP='DELETE' THEN RAISE EXCEPTION 'Posted payroll lines are immutable'; END IF;
  RETURN NEW;
 END; $$;
 CREATE TRIGGER immutable_posted_payroll_lines BEFORE UPDATE OR DELETE ON payroll_lines FOR EACH ROW EXECUTE FUNCTION hides_payroll_line_guard();
-CREATE FUNCTION hides_payroll_earnings_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION hides_payroll_earnings_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF EXISTS (SELECT 1 FROM payroll_lines l JOIN payroll_runs r ON r.id=l.run_id WHERE l.id=OLD.payroll_line_id AND r.status IN ('posted','cancelled')) THEN RAISE EXCEPTION 'Final payroll earnings are immutable'; END IF;
  RETURN NEW;
