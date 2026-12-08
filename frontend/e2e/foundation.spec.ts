@@ -144,7 +144,8 @@ test("owner signs in with MFA, onboards, posts capital, reverses and sees the le
   await page.getByLabel("Location name").fill("Browser storage");
   await page.getByLabel("Location code").fill("BROWSER-STORAGE");
   await page
-    .getByLabel("Warehouse", { exact: false })
+    .getByRole("dialog")
+    .getByRole("combobox", { name: /^Warehouse/ })
     .selectOption({ label: "Browser test warehouse" });
   await save("Save record");
   await nav("Employees & drivers");
@@ -159,12 +160,17 @@ test("owner signs in with MFA, onboards, posts capital, reverses and sees the le
   await page
     .getByLabel("Driver employee")
     .selectOption({ label: "Browser driver" });
-  await page.getByLabel("Vehicle", { exact: false }).selectOption({ index: 1 });
   await page
-    .getByLabel("Slaughterhouse", { exact: false })
+    .getByRole("dialog")
+    .getByRole("combobox", { name: /^Vehicle/ })
+    .selectOption({ index: 1 });
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox", { name: /^Slaughterhouse/ })
     .selectOption({ label: "Browser slaughterhouse" });
   await page
-    .getByLabel("Animal species")
+    .getByRole("dialog")
+    .getByRole("combobox", { name: /^Animal species/ })
     .selectOption({ label: "Browser cow" });
   await page.getByLabel("Collected pieces").fill("100");
   await page.getByLabel("Collected weight (kg)").fill("200");
@@ -202,7 +208,8 @@ test("owner signs in with MFA, onboards, posts capital, reverses and sees the le
   await nav("Confirmed customer sales");
   await page.getByRole("button", { name: "Confirm sale", exact: true }).click();
   await page
-    .getByLabel("Customer", { exact: false })
+    .getByRole("dialog")
+    .getByRole("combobox", { name: /^Customer/ })
     .selectOption({ label: "Browser buyer" });
   await page
     .getByLabel("Destination country / port")
@@ -213,7 +220,10 @@ test("owner signs in with MFA, onboards, posts capital, reverses and sees the le
   await page
     .getByRole("button", { name: "Prepare container", exact: true })
     .click();
-  await page.getByLabel("Confirmed customer sale").selectOption({ index: 1 });
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox", { name: /^Confirmed customer sale/ })
+    .selectOption({ index: 1 });
   await page.getByLabel("Container number").fill("BROWSER-CONTAINER-001");
   await page
     .getByLabel("Sale amount allocated to this container")

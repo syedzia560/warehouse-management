@@ -11,7 +11,7 @@ import {
   MasterSettings,
   WorkspaceTools,
 } from "./Foundation";
-import { useState, useEffect, type FormEvent, type ReactNode } from "react";
+import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import {
   LayoutDashboard,
   Warehouse,
@@ -49,6 +49,8 @@ import {
   CheckCircle2,
   AlertCircle,
   QrCode,
+  Camera,
+  CameraOff,
 } from "lucide-react";
 import { api, ApiError, money, date, today, type Row } from "./api";
 const iconSize = 18;
@@ -816,7 +818,7 @@ export default function App() {
           <div className="top-actions">
             {context.is_super_admin ? (
               <select
-                aria-label="Active warehouse"
+                aria-label="Workspace scope"
                 className="warehouse-switcher"
                 value={activeWarehouse}
                 onChange={(e) => selectWarehouse(e.target.value)}
@@ -979,6 +981,9 @@ export default function App() {
             }}
           >
             <div className="modal-body">
+              <CameraQrScanner
+                onDetected={(value) => void openScannedBatch(value)}
+              />
               <FieldInput
                 field={{
                   key: "scan",
@@ -1140,6 +1145,109 @@ export default function App() {
     </div>
   );
 }
+function CameraQrScanner({
+  onDetected,
+}: {
+  onDetected: (value: string) => void;
+}) {
+  const [active, setActive] = useState(false);
+  const [camError, setCamError] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stopAll = () => {
+      if (timer) clearInterval(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+      if (videoRef.current) videoRef.current.srcObject = null;
+    };
+
+    (async () => {
+      try {
+        const Detector = (window as unknown as { BarcodeDetector?: any })
+          .BarcodeDetector;
+        if (!Detector) {
+          throw new Error(
+            "Live camera QR decoding is not supported in this browser. Type the label or use a handheld scanner.",
+          );
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error(
+            "Camera access requires HTTPS or localhost. Type the label or use a handheld scanner.",
+          );
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+        });
+        if (cancelled) {
+          stopAll();
+          return;
+        }
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        const detector = new Detector({ formats: ["qr_code"] });
+        timer = setInterval(async () => {
+          if (cancelled || !videoRef.current || videoRef.current.readyState < 2)
+            return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            const hit = codes.find((c: { rawValue?: string }) =>
+              /^HIDES:BATCH:[0-9]+$/.test(String(c.rawValue ?? "").trim()),
+            );
+            if (hit) {
+              stopAll();
+              setActive(false);
+              onDetected(String(hit.rawValue).trim());
+            }
+          } catch {
+            // Ignore transient frame decode errors while camera focuses.
+          }
+        }, 250);
+      } catch (err) {
+        if (!cancelled) {
+          setCamError((err as Error).message);
+          setActive(false);
+        }
+        stopAll();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      stopAll();
+    };
+  }, [active]);
+
+  return (
+    <div className="qr-camera-wrap">
+      <div className="drawer-actions">
+        <Button
+          secondary
+          onClick={() => {
+            setCamError("");
+            setActive((a) => !a);
+          }}
+        >
+          {active ? <CameraOff size={16} /> : <Camera size={16} />}
+          {active ? "Stop camera" : "Start camera scan"}
+        </Button>
+      </div>
+      {active && (
+        <div className="qr-camera-box">
+          <video ref={videoRef} className="qr-video" playsInline muted />
+          <div className="qr-reticle" aria-hidden="true" />
+        </div>
+      )}
+      {camError && <p className="muted">{camError}</p>}
+    </div>
+  );
+}
+
 function Dashboard({
   context,
   revision,

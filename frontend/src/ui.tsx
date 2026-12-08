@@ -222,9 +222,8 @@ export function FieldInput({
   if (useCombobox) {
     return (
       <div className="field">
-        <span>
+        <span className={field.required ? "req" : undefined}>
           {field.label}
-          {field.required && <b> *</b>}
         </span>
         <ComboboxSelect field={field} value={value} onChange={onChange} />
         {field.hint && <small>{field.hint}</small>}
@@ -233,9 +232,8 @@ export function FieldInput({
   }
   return (
     <label className="field">
-      <span>
+      <span className={field.required ? "req" : undefined}>
         {field.label}
-        {field.required && <b> *</b>}
       </span>
       {field.type === "select" ? (
         <select

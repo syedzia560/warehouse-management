@@ -1503,7 +1503,7 @@ export function WorkspaceTools({
       meta: `${String(r.page).replace(/^ops-/, "").replaceAll("_", " ")} · ${r.reference ?? "Record " + r.id}`,
       kind: "record" as const,
       run: () => {
-        navigate(r.page, String(r.reference ?? r.title ?? ""));
+        navigate(r.page, String(r.title ?? ""));
         setSearch(false);
         setQ("");
       },
