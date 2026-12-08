@@ -691,4 +691,23 @@ class OperationsTest extends TestCase
         $this->actingAs($mgrA)->get('/api/batch-labels?ids='.$batchA)->assertOk()->assertSee('HIDES:BATCH:'.$batchA);
         $this->get('/api/batch-labels?ids='.$batchA.','.$batchB)->assertForbidden();
     }
+
+    public function test_operations_index_preloads_batches_without_n_plus_one_queries(): void
+    {
+        for ($i = 0; $i < 6; $i++) {
+            $this->receive($this->trip());
+        }
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $res = $this->getJson('/api/ops/batches')->assertOk();
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $res->assertJsonCount(6, 'data')
+            ->assertJsonPath('data.0.warehouse', 'Warehouse A')
+            ->assertJsonPath('data.0.species', 'Cow')
+            ->assertJsonPath('data.0.location', 'Area A')
+            ->assertJsonPath('data.0.available_pieces', 100);
+        $this->assertLessThanOrEqual(20, $queries, 'Expected preloaded batch index queries to stay bounded.');
+    }
 }

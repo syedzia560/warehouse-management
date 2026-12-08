@@ -2327,3 +2327,23 @@ tbody tr:hover {
   background: var(--panel);
   color: var(--ink);
 }
+.quick-add-wrap {
+  margin: 10px 0 6px;
+}
+.quick-add-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.quick-add-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px dashed var(--accent);
+  background: var(--soft);
+}
+.quick-add-card strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+}

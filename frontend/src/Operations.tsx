@@ -374,10 +374,12 @@ export function OperationsPage({
   useEffect(() => {
     setSelectedBatches([]);
   }, [page, revision, tick]);
-  useEffect(() => {
+  const reloadOptions = () =>
     api("/ops/options")
       .then(setOptions)
       .catch((e) => setError(e.message));
+  useEffect(() => {
+    void reloadOptions();
   }, [revision, tick]);
   useEffect(() => {
     if (!intent || intent.page !== "ops-" + resource || !options) return;
@@ -1030,6 +1032,7 @@ export function OperationsPage({
           context={context}
           saved={saved}
           savedKeepOpen={savedKeepOpen}
+          reloadOptions={reloadOptions}
           close={() => setDialog(null)}
         />
       )}
@@ -1064,6 +1067,7 @@ function OperationForm({
   context,
   saved,
   savedKeepOpen,
+  reloadOptions,
   close,
 }: {
   resource: string;
@@ -1075,17 +1079,24 @@ function OperationForm({
   context: Context;
   saved: () => void;
   savedKeepOpen?: () => void;
+  reloadOptions?: () => Promise<void>;
   close: () => void;
 }) {
   const editing = action === "edit";
+  const defaultWarehouseId =
+    preset?.warehouse_id ??
+    row?.warehouse_id ??
+    (warehouse ? Number(warehouse) : (options.warehouses[0]?.id ?? ""));
+  const defaultLocationId =
+    options.locations.find(
+      (l: Row) => l.warehouse_id === Number(defaultWarehouseId),
+    )?.id ?? "";
   const initialForm = editing
     ? { ...row }
     : {
         date: today(),
-        warehouse_id:
-          preset?.warehouse_id ??
-          row?.warehouse_id ??
-          (warehouse ? Number(warehouse) : (options.warehouses[0]?.id ?? "")),
+        warehouse_id: defaultWarehouseId,
+        ...(action === "receive" ? { location_id: defaultLocationId } : {}),
         allocation_basis: "pieces",
         payment_basis: "monthly",
         basis: "job",
@@ -1149,7 +1160,12 @@ function OperationForm({
                       rate: "",
                     }
                   : action === "complete"
-                    ? { location_id: "", pieces: "", weight_kg: "", grade: "" }
+                    ? {
+                        location_id: defaultLocationId,
+                        pieces: String(row?.input_pieces ?? ""),
+                        weight_kg: String(row?.input_kg ?? ""),
+                        grade: "",
+                      }
                     : { batch_id: "", pieces: "", weight_kg: "" },
             ],
   );
@@ -1158,6 +1174,12 @@ function OperationForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [quickMaster, setQuickMaster] = useState<{
+    master: string;
+    label: string;
+  } | null>(null);
+  const [quickForm, setQuickForm] = useState<Row>({});
+  const [quickBusy, setQuickBusy] = useState(false);
   const canAddAnother =
     !action &&
     [
@@ -1170,7 +1192,34 @@ function OperationForm({
       "leave",
       "materials",
     ].includes(resource);
-  const update = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
+  const update = (k: string, v: unknown) => {
+    setForm((f) => {
+      const next: Row = { ...f, [k]: v };
+      if (resource === "containers" && k === "sale_id") {
+        const picked = (options.sales ?? []).find(
+          (s: Row) => Number(s.id) === Number(v),
+        );
+        const prev = (options.sales ?? []).find(
+          (s: Row) => Number(s.id) === Number(f.sale_id),
+        );
+        if (
+          picked &&
+          (!f.revenue || (prev && String(f.revenue) === String(prev.unallocated)))
+        ) {
+          next.revenue = String(picked.unallocated);
+        }
+      }
+      if (resource === "work" && k === "employee_id") {
+        const emp = (options.employees ?? []).find(
+          (e: Row) => Number(e.id) === Number(v),
+        );
+        if (emp?.payment_basis) {
+          next.basis = emp.payment_basis;
+        }
+      }
+      return next;
+    });
+  };
   const draftName = `hides-draft:${context.company?.id}:${context.user.id}:${resource}`;
   const supportsDraft = !action && ["trips", "processing"].includes(resource);
   const saveDraft = () => {
@@ -1902,6 +1951,192 @@ function OperationForm({
               />
             ))}
           </div>
+          {context.permissions.includes("masters.create") &&
+            (() => {
+              const quickButtons =
+                resource === "trips" && !action
+                  ? [
+                      { master: "suppliers", label: "New supplier" },
+                      { master: "species", label: "New species" },
+                      { master: "vehicles", label: "New vehicle" },
+                    ]
+                  : resource === "sales" && !action
+                    ? [{ master: "customers", label: "New customer" }]
+                    : resource === "material-lots" && !action
+                      ? [{ master: "suppliers", label: "New supplier" }]
+                      : action === "receive" || action === "complete"
+                        ? [{ master: "locations", label: "New location" }]
+                        : [];
+              if (!quickButtons.length) return null;
+              return (
+                <div className="quick-add-wrap">
+                  <div className="quick-add-strip">
+                    {quickButtons.map((qb) => (
+                      <button
+                        key={qb.master}
+                        type="button"
+                        className="table-link"
+                        onClick={() => {
+                          setQuickMaster(qb);
+                          setQuickForm({});
+                          setError("");
+                        }}
+                      >
+                        + {qb.label}
+                      </button>
+                    ))}
+                  </div>
+                  {quickMaster && (
+                    <div className="quick-add-card">
+                      <strong>{quickMaster.label}</strong>
+                      <div className="form-grid">
+                        <FieldInput
+                          field={{ key: "name", label: "Name", required: true }}
+                          value={quickForm.name}
+                          onChange={(v) =>
+                            setQuickForm((q) => ({ ...q, name: v }))
+                          }
+                        />
+                        {quickMaster.master === "customers" && (
+                          <FieldInput
+                            field={{
+                              key: "country",
+                              label: "Country",
+                              required: true,
+                            }}
+                            value={quickForm.country}
+                            onChange={(v) =>
+                              setQuickForm((q) => ({ ...q, country: v }))
+                            }
+                          />
+                        )}
+                        {quickMaster.master === "vehicles" && (
+                          <>
+                            <FieldInput
+                              field={{
+                                key: "plate_number",
+                                label: "Plate number",
+                                required: true,
+                              }}
+                              value={quickForm.plate_number}
+                              onChange={(v) =>
+                                setQuickForm((q) => ({
+                                  ...q,
+                                  plate_number: v,
+                                }))
+                              }
+                            />
+                            <FieldInput
+                              field={{
+                                key: "capacity_kg",
+                                label: "Capacity (kg)",
+                                type: "weight",
+                                required: true,
+                              }}
+                              value={quickForm.capacity_kg}
+                              onChange={(v) =>
+                                setQuickForm((q) => ({ ...q, capacity_kg: v }))
+                              }
+                            />
+                          </>
+                        )}
+                        {quickMaster.master === "locations" && (
+                          <FieldInput
+                            field={{
+                              key: "code",
+                              label: "Location code",
+                              required: true,
+                            }}
+                            value={quickForm.code}
+                            onChange={(v) =>
+                              setQuickForm((q) => ({ ...q, code: v }))
+                            }
+                          />
+                        )}
+                      </div>
+                      <div className="drawer-actions">
+                        <Button
+                          disabled={quickBusy}
+                          onClick={async () => {
+                            setQuickBusy(true);
+                            setError("");
+                            try {
+                              const payload: Row = {
+                                ...quickForm,
+                                ...(quickMaster.master === "locations"
+                                  ? { warehouse_id: Number(form.warehouse_id) }
+                                  : {}),
+                              };
+                              const created = await api<{ id: number }>(
+                                "/records/" + quickMaster.master,
+                                "POST",
+                                payload,
+                              );
+                              await reloadOptions?.();
+                              if (quickMaster.master === "vehicles") {
+                                update("vehicle_id", created.id);
+                              } else if (quickMaster.master === "customers") {
+                                update("customer_id", created.id);
+                              } else if (quickMaster.master === "locations") {
+                                if (action === "receive") {
+                                  update("location_id", created.id);
+                                } else {
+                                  setLines((ls) =>
+                                    ls.map((l, idx) =>
+                                      idx === 0 || !l.location_id
+                                        ? { ...l, location_id: created.id }
+                                        : l,
+                                    ),
+                                  );
+                                }
+                              } else if (quickMaster.master === "suppliers") {
+                                if (resource === "material-lots") {
+                                  update("supplier_id", created.id);
+                                } else {
+                                  setLines((ls) =>
+                                    ls.map((l, idx) =>
+                                      idx === 0 || !l.supplier_id
+                                        ? { ...l, supplier_id: created.id }
+                                        : l,
+                                    ),
+                                  );
+                                }
+                              } else if (quickMaster.master === "species") {
+                                setLines((ls) =>
+                                  ls.map((l, idx) =>
+                                    idx === 0 || !l.species_id
+                                      ? { ...l, species_id: created.id }
+                                      : l,
+                                  ),
+                                );
+                              }
+                              setQuickMaster(null);
+                              setQuickForm({});
+                              setNotice("Master record added and selected.");
+                            } catch (err) {
+                              setError((err as Error).message);
+                            } finally {
+                              setQuickBusy(false);
+                            }
+                          }}
+                        >
+                          {quickBusy ? "Adding…" : "Add & select"}
+                        </Button>
+                        <Button
+                          secondary
+                          onClick={() => {
+                            setQuickMaster(null);
+                            setQuickForm({});
+                          }}
+                        >
+                          Close
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           {showLines && (
             <section className="operation-lines">
               <div className="section-label">

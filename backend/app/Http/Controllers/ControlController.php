@@ -45,7 +45,7 @@ class ControlController extends Controller
                 unset($row->path);
             }
 
-            if (in_array($resource, ['adjustments', 'material-counts']) && ! request()->user()->canDo('finance.view')) {
+            if (in_array($resource, ['adjustments', 'material-counts']) && ! $r->user()->canDo('finance.view')) {
                 unset($row->value_aed,$row->supplier_credit,$row->journal_entry_id);
             }
 

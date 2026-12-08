@@ -74,8 +74,10 @@ class OperationsController extends Controller
         };
         if ($field && $r->filled('q')) {
             $q->whereLike($field, '%'.$r->input('q').'%');
-        }$page = $q->orderByDesc('id')->paginate(20);
-        $page->getCollection()->transform(fn ($row) => $this->enrich($r, $resource, $row));
+        }
+        $page = $q->orderByDesc('id')->paginate(20);
+        $cache = $this->preload($page->getCollection(), $resource);
+        $page->getCollection()->transform(fn ($row) => $this->enrich($r, $resource, $row, false, $cache));
 
         return response()->json($page);
     }
@@ -97,39 +99,101 @@ class OperationsController extends Controller
         return response()->json($this->enrich($r, $resource, $row, true));
     }
 
-    private function enrich(Request $r, string $resource, object $row, bool $detail = false): object
+    private function preload(Collection $rows, string $resource): array
+    {
+        if ($rows->isEmpty()) {
+            return [];
+        }
+        $warehouseIds = $rows->pluck('warehouse_id')->merge($rows->pluck('destination_warehouse_id'))->filter()->unique()->values()->all();
+        $employeeIds = $rows->pluck('employee_id')->merge($rows->pluck('driver_id'))->filter()->unique()->values()->all();
+        $cache = [
+            'warehouses' => $warehouseIds ? DB::table('warehouses')->whereIn('id', $warehouseIds)->pluck('name', 'id')->all() : [],
+            'employees' => $employeeIds ? DB::table('employees')->whereIn('id', $employeeIds)->pluck('name', 'id')->all() : [],
+        ];
+        if ($resource === 'trips') {
+            $vehicleIds = $rows->pluck('vehicle_id')->filter()->unique()->values()->all();
+            $tripIds = $rows->pluck('id')->all();
+            $pickups = DB::table('collection_items as c')
+                ->join('suppliers as s', 's.id', '=', 'c.supplier_id')
+                ->join('species as p', 'p.id', '=', 'c.species_id')
+                ->whereIn('c.trip_id', $tripIds)
+                ->select('c.*', 's.name as supplier', 'p.name as species')
+                ->get();
+            $itemIds = $pickups->pluck('id')->all();
+            $received = $itemIds ? DB::table('goods_receipt_items')->whereIn('collection_item_id', $itemIds)->selectRaw('collection_item_id, COALESCE(SUM(received_pieces),0) as pieces, COALESCE(SUM(received_kg),0) as kg')->groupBy('collection_item_id')->get()->keyBy('collection_item_id') : collect();
+            foreach ($pickups as $pickup) {
+                $rec = $received->get($pickup->id);
+                $pickup->received_pieces = (int) ($rec->pieces ?? 0);
+                $pickup->received_kg = (string) ($rec->kg ?? '0');
+            }
+            $cache['vehicles'] = $vehicleIds ? DB::table('vehicles')->whereIn('id', $vehicleIds)->pluck('plate_number', 'id')->all() : [];
+            $cache['pickups'] = $pickups->groupBy('trip_id');
+        }
+        if ($resource === 'batches') {
+            $batchIds = $rows->pluck('id')->all();
+            $speciesIds = $rows->pluck('species_id')->filter()->unique()->values()->all();
+            $locationIds = $rows->pluck('location_id')->filter()->unique()->values()->all();
+            $supplierIds = $rows->pluck('supplier_id')->filter()->unique()->values()->all();
+            $cache['stock_balances'] = DB::table('stock_movements')->whereIn('batch_id', $batchIds)->selectRaw('batch_id, COALESCE(SUM(pieces),0) as pieces, COALESCE(SUM(weight_kg),0) as weight_kg, COALESCE(SUM(value_aed),0) as value_aed')->groupBy('batch_id')->get()->keyBy('batch_id');
+            $cache['stock_reserved'] = DB::table('stock_reservations')->whereIn('batch_id', $batchIds)->where('active', true)->selectRaw('batch_id, COALESCE(SUM(pieces),0) as pieces, COALESCE(SUM(weight_kg),0) as weight_kg')->groupBy('batch_id')->get()->keyBy('batch_id');
+            $cache['species'] = $speciesIds ? DB::table('species')->whereIn('id', $speciesIds)->pluck('name', 'id')->all() : [];
+            $cache['locations'] = $locationIds ? DB::table('locations')->whereIn('id', $locationIds)->pluck('name', 'id')->all() : [];
+            $cache['suppliers'] = $supplierIds ? DB::table('suppliers')->whereIn('id', $supplierIds)->pluck('name', 'id')->all() : [];
+        }
+        if ($resource === 'material-lots') {
+            $lotIds = $rows->pluck('id')->all();
+            $materialIds = $rows->pluck('material_id')->filter()->unique()->values()->all();
+            $cache['material_balances'] = DB::table('material_movements')->whereIn('lot_id', $lotIds)->selectRaw('lot_id, COALESCE(SUM(quantity),0) as quantity, COALESCE(SUM(value_aed),0) as value_aed')->groupBy('lot_id')->get()->keyBy('lot_id');
+            $cache['material_items'] = $materialIds ? DB::table('material_items')->whereIn('id', $materialIds)->get()->keyBy('id') : collect();
+        }
+        if ($resource === 'sales') {
+            $saleIds = $rows->pluck('id')->all();
+            $customerIds = $rows->pluck('customer_id')->filter()->unique()->values()->all();
+            $cache['customers'] = $customerIds ? DB::table('customers')->whereIn('id', $customerIds)->pluck('name', 'id')->all() : [];
+            $cache['sale_allocated'] = DB::table('containers')->whereIn('sale_id', $saleIds)->where('status', '!=', 'cancelled')->selectRaw('sale_id, COALESCE(SUM(revenue),0) as allocated')->groupBy('sale_id')->pluck('allocated', 'sale_id')->all();
+        }
+
+        return $cache;
+    }
+
+    private function enrich(Request $r, string $resource, object $row, bool $detail = false, array $cache = []): object
     {
         if (isset($row->warehouse_id)) {
-            $row->warehouse = DB::table('warehouses')->where('id', $row->warehouse_id)->value('name');
+            $row->warehouse = $cache['warehouses'][$row->warehouse_id] ?? DB::table('warehouses')->where('id', $row->warehouse_id)->value('name');
         }
         if (isset($row->employee_id)) {
-            $row->employee = DB::table('employees')->where('id', $row->employee_id)->value('name');
+            $row->employee = $cache['employees'][$row->employee_id] ?? DB::table('employees')->where('id', $row->employee_id)->value('name');
         }
         if ($resource === 'trips') {
-            $row->driver = DB::table('employees')->where('id', $row->driver_id)->value('name');
-            $row->vehicle = DB::table('vehicles')->where('id', $row->vehicle_id)->value('plate_number');
-            $row->pickups = DB::table('collection_items as c')->join('suppliers as s', 's.id', '=', 'c.supplier_id')->join('species as p', 'p.id', '=', 'c.species_id')->where('c.trip_id', $row->id)->select('c.*', 's.name as supplier', 'p.name as species')->get();
-        }
-        if ($resource === 'trips') {
-            foreach ($row->pickups as $pickup) {
-                $pickup->received_pieces = (int) DB::table('goods_receipt_items')->where('collection_item_id', $pickup->id)->sum('received_pieces');
-                $pickup->received_kg = (string) DB::table('goods_receipt_items')->where('collection_item_id', $pickup->id)->sum('received_kg');
+            $row->driver = $cache['employees'][$row->driver_id] ?? DB::table('employees')->where('id', $row->driver_id)->value('name');
+            $row->vehicle = $cache['vehicles'][$row->vehicle_id] ?? DB::table('vehicles')->where('id', $row->vehicle_id)->value('plate_number');
+            if (isset($cache['pickups'])) {
+                $row->pickups = $cache['pickups']->get($row->id, collect());
+            } else {
+                $row->pickups = DB::table('collection_items as c')->join('suppliers as s', 's.id', '=', 'c.supplier_id')->join('species as p', 'p.id', '=', 'c.species_id')->where('c.trip_id', $row->id)->select('c.*', 's.name as supplier', 'p.name as species')->get();
+                foreach ($row->pickups as $pickup) {
+                    $pickup->received_pieces = (int) DB::table('goods_receipt_items')->where('collection_item_id', $pickup->id)->sum('received_pieces');
+                    $pickup->received_kg = (string) DB::table('goods_receipt_items')->where('collection_item_id', $pickup->id)->sum('received_kg');
+                }
             }
         }
         if ($resource === 'transfers') {
-            $row->destination_warehouse = DB::table('warehouses')->where('id', $row->destination_warehouse_id)->value('name');
+            $row->destination_warehouse = $cache['warehouses'][$row->destination_warehouse_id] ?? DB::table('warehouses')->where('id', $row->destination_warehouse_id)->value('name');
         }
         if ($resource === 'batches') {
-            $b = Operations::balance($row->id);
+            $b = isset($cache['stock_balances']) ? ($cache['stock_balances']->get($row->id) ?? (object) ['pieces' => 0, 'weight_kg' => '0', 'value_aed' => '0']) : Operations::balance($row->id);
             foreach ((array) $b as $k => $v) {
-                $row->$k = $v;
-            }$reserved = DB::table('stock_reservations')->where('batch_id', $row->id)->where('active', true)->selectRaw('COALESCE(SUM(pieces),0) as pieces,COALESCE(SUM(weight_kg),0) as weight_kg')->first();
+                if ($k !== 'batch_id') {
+                    $row->$k = $v;
+                }
+            }
+            $reserved = isset($cache['stock_reserved']) ? ($cache['stock_reserved']->get($row->id) ?? (object) ['pieces' => 0, 'weight_kg' => '0']) : DB::table('stock_reservations')->where('batch_id', $row->id)->where('active', true)->selectRaw('COALESCE(SUM(pieces),0) as pieces,COALESCE(SUM(weight_kg),0) as weight_kg')->first();
             $row->reserved_pieces = (int) $reserved->pieces;
             $row->available_pieces = (int) $row->pieces - (int) $reserved->pieces;
             $row->available_kg = bcsub((string) $row->weight_kg, (string) $reserved->weight_kg, 3);
-            $row->species = DB::table('species')->where('id', $row->species_id)->value('name');
-            $row->location = DB::table('locations')->where('id', $row->location_id)->value('name');
-            $row->supplier = $row->supplier_id ? DB::table('suppliers')->where('id', $row->supplier_id)->value('name') : null;
+            $row->species = $cache['species'][$row->species_id] ?? DB::table('species')->where('id', $row->species_id)->value('name');
+            $row->location = $cache['locations'][$row->location_id] ?? DB::table('locations')->where('id', $row->location_id)->value('name');
+            $row->supplier = $row->supplier_id ? ($cache['suppliers'][$row->supplier_id] ?? DB::table('suppliers')->where('id', $row->supplier_id)->value('name')) : null;
             if ($detail) {
                 $origins = $this->origins($row->id, $r->user()->company_id);
                 $row->origins = $origins['origins'];
@@ -139,10 +203,10 @@ class OperationsController extends Controller
             }
         }
         if ($resource === 'material-lots') {
-            $b = Operations::materialBalance($row->id);
+            $b = isset($cache['material_balances']) ? ($cache['material_balances']->get($row->id) ?? (object) ['quantity' => '0', 'value_aed' => '0']) : Operations::materialBalance($row->id);
             $row->quantity = $b->quantity;
             $row->value_aed = $b->value_aed;
-            $m = DB::table('material_items')->find($row->material_id);
+            $m = isset($cache['material_items']) ? $cache['material_items']->get($row->material_id) : DB::table('material_items')->find($row->material_id);
             $row->material = $m->name;
             $row->unit = $m->unit;
             if ($detail) {
@@ -186,8 +250,8 @@ class OperationsController extends Controller
             }
         }
         if ($resource === 'sales') {
-            $row->customer = DB::table('customers')->where('id', $row->customer_id)->value('name');
-            $row->allocated = (string) DB::table('containers')->where('sale_id', $row->id)->where('status', '!=', 'cancelled')->sum('revenue');
+            $row->customer = $cache['customers'][$row->customer_id] ?? DB::table('customers')->where('id', $row->customer_id)->value('name');
+            $row->allocated = (string) ($cache['sale_allocated'][$row->id] ?? DB::table('containers')->where('sale_id', $row->id)->where('status', '!=', 'cancelled')->sum('revenue'));
             $row->unallocated = bcsub((string) $row->amount, $row->allocated, 2);
         }
         if ($resource === 'bills') {
@@ -284,10 +348,16 @@ class OperationsController extends Controller
         $c = $u->company_id;
         abort_unless($c, 409);
         $ids = $u->warehouseIds();
-        $batches = DB::table('inventory_batches')->where('company_id', $c)->whereIn('warehouse_id', $ids)->orderByDesc('id')->limit(500)->get()->map(fn ($b) => $this->enrich($r, 'batches', $b))->filter(fn ($b) => $b->pieces > 0)->values();
-        $lots = DB::table('material_lots')->where('company_id', $c)->whereIn('warehouse_id', $ids)->orderByDesc('id')->limit(500)->get()->map(fn ($m) => $this->enrich($r, 'material-lots', $m))->filter(fn ($m) => bccomp((string) $m->quantity, '0', 3) > 0)->values();
+        $rawBatches = DB::table('inventory_batches')->where('company_id', $c)->whereIn('warehouse_id', $ids)->orderByDesc('id')->limit(500)->get();
+        $batchCache = $this->preload($rawBatches, 'batches');
+        $batches = $rawBatches->map(fn ($b) => $this->enrich($r, 'batches', $b, false, $batchCache))->filter(fn ($b) => $b->pieces > 0)->values();
+        $rawLots = DB::table('material_lots')->where('company_id', $c)->whereIn('warehouse_id', $ids)->orderByDesc('id')->limit(500)->get();
+        $lotCache = $this->preload($rawLots, 'material-lots');
+        $lots = $rawLots->map(fn ($m) => $this->enrich($r, 'material-lots', $m, false, $lotCache))->filter(fn ($m) => bccomp((string) $m->quantity, '0', 3) > 0)->values();
+        $salesRows = $u->canDo('finance.view') ? $this->scoped($r, 'confirmed_sales')->get() : collect();
+        $saleCache = $this->preload($salesRows, 'sales');
 
-        return response()->json(['warehouses' => DB::table('warehouses')->whereIn('id', $ids)->get(), 'locations' => DB::table('locations')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->get(), 'suppliers' => DB::table('suppliers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get(), 'customers' => $u->canDo('finance.view') ? DB::table('customers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get() : [], 'species' => DB::table('species')->where('company_id', $c)->where('active', true)->get(), 'vehicles' => DB::table('vehicles')->where('company_id', $c)->where('active', true)->get(), 'drivers' => DB::table('employees')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->select('id', 'name', 'job_title', 'warehouse_id')->get(), 'employees' => $u->canDo('hr.view') ? $this->scoped($r, 'employees')->where('active', true)->select('id', 'name', 'warehouse_id', 'payment_basis', 'rate')->get() : [], 'users' => $u->canDo('hr.manage') ? DB::table('users')->where('company_id', $c)->select('id', 'name', 'email')->get() : [], 'batches' => $u->canDo('operations.view') ? $batches : [], 'material_lots' => $u->canDo('operations.view') ? $lots : [], 'materials' => DB::table('material_items')->where('company_id', $c)->where('active', true)->get(), 'trips' => $this->scoped($r, 'collection_trips')->where('status', 'collecting')->select('id', 'reference', 'warehouse_id')->get(), 'processing' => $this->scoped($r, 'processing_orders')->where('status', 'in_progress')->select('id', 'reference', 'warehouse_id')->get(), 'containers' => $this->scoped($r, 'containers')->whereNotIn('status', ['closed', 'cancelled'])->select('id', 'reference', 'warehouse_id')->get(), 'sales' => $u->canDo('finance.view') ? $this->scoped($r, 'confirmed_sales')->get()->map(fn ($s) => $this->enrich($r, 'sales', $s)) : [], 'funding_accounts' => ($u->canDo('finance.post') || $u->canDo('hr.pay')) ? DB::table('accounts')->where('company_id', $c)->whereIn('system_key', ['cash', 'bank'])->select('id', 'name')->get() : [], 'currencies' => ['AED', ...DB::table('currencies')->where('company_id', $c)->where('active', true)->pluck('code')->all()], 'bases' => explode(',', self::BASES)]);
+        return response()->json(['warehouses' => DB::table('warehouses')->whereIn('id', $ids)->get(), 'locations' => DB::table('locations')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->get(), 'suppliers' => DB::table('suppliers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get(), 'customers' => $u->canDo('finance.view') ? DB::table('customers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get() : [], 'species' => DB::table('species')->where('company_id', $c)->where('active', true)->get(), 'vehicles' => DB::table('vehicles')->where('company_id', $c)->where('active', true)->get(), 'drivers' => DB::table('employees')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->select('id', 'name', 'job_title', 'warehouse_id')->get(), 'employees' => $u->canDo('hr.view') ? $this->scoped($r, 'employees')->where('active', true)->select('id', 'name', 'warehouse_id', 'payment_basis', 'rate')->get() : [], 'users' => $u->canDo('hr.manage') ? DB::table('users')->where('company_id', $c)->select('id', 'name', 'email')->get() : [], 'batches' => $u->canDo('operations.view') ? $batches : [], 'material_lots' => $u->canDo('operations.view') ? $lots : [], 'materials' => DB::table('material_items')->where('company_id', $c)->where('active', true)->get(), 'trips' => $this->scoped($r, 'collection_trips')->where('status', 'collecting')->select('id', 'reference', 'warehouse_id')->get(), 'processing' => $this->scoped($r, 'processing_orders')->where('status', 'in_progress')->select('id', 'reference', 'warehouse_id')->get(), 'containers' => $this->scoped($r, 'containers')->whereNotIn('status', ['closed', 'cancelled'])->select('id', 'reference', 'warehouse_id')->get(), 'sales' => $u->canDo('finance.view') ? $salesRows->map(fn ($s) => $this->enrich($r, 'sales', $s, false, $saleCache)) : [], 'funding_accounts' => ($u->canDo('finance.post') || $u->canDo('hr.pay')) ? DB::table('accounts')->where('company_id', $c)->whereIn('system_key', ['cash', 'bank'])->select('id', 'name')->get() : [], 'currencies' => ['AED', ...DB::table('currencies')->where('company_id', $c)->where('active', true)->pluck('code')->all()], 'bases' => explode(',', self::BASES)]);
     }
 
     public function store(Request $r, string $resource)

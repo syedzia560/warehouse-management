@@ -35,14 +35,15 @@ class Accounting
                 if ((bccomp($debit, '0', 2) > 0) === (bccomp($credit, '0', 2) > 0)) {
                     throw ValidationException::withMessages(['lines' => 'Each line must have either a debit or a credit.']);
                 }
-                if (! DB::table('accounts')->where('company_id', $company)->where('id', $line['account_id'])->where('active', true)->lockForUpdate()->first()) {
+                $account = DB::table('accounts')->where('company_id', $company)->where('id', $line['account_id'])->where('active', true)->lockForUpdate()->first();
+                if (! $account) {
                     throw ValidationException::withMessages(['lines' => 'Select an active company account.']);
                 }
                 $warehouse = $line['warehouse_id'] ?? $data['warehouse_id'] ?? null;
                 if ($warehouse && ! DB::table('warehouses')->where('company_id', $company)->where('id', $warehouse)->exists()) {
                     throw ValidationException::withMessages(['warehouse_id' => 'Invalid journal warehouse.']);
                 }
-                $key = DB::table('accounts')->where('id', $line['account_id'])->value('system_key');
+                $key = $account->system_key;
                 if (($data['source_type'] ?? 'manual') === 'manual' && in_array($key, ['raw_inventory', 'finished_inventory', 'materials', 'wip', 'transit', 'collection_clearing'])) {
                     throw ValidationException::withMessages(['lines' => 'Use stock operations to post inventory accounts.']);
                 }
