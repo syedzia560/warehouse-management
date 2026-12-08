@@ -287,7 +287,7 @@ class OperationsController extends Controller
         $batches = DB::table('inventory_batches')->where('company_id', $c)->whereIn('warehouse_id', $ids)->orderByDesc('id')->limit(500)->get()->map(fn ($b) => $this->enrich($r, 'batches', $b))->filter(fn ($b) => $b->pieces > 0)->values();
         $lots = DB::table('material_lots')->where('company_id', $c)->whereIn('warehouse_id', $ids)->orderByDesc('id')->limit(500)->get()->map(fn ($m) => $this->enrich($r, 'material-lots', $m))->filter(fn ($m) => bccomp((string) $m->quantity, '0', 3) > 0)->values();
 
-        return response()->json(['warehouses' => DB::table('warehouses')->whereIn('id', $ids)->get(), 'locations' => DB::table('locations')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->get(), 'suppliers' => DB::table('suppliers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get(), 'customers' => $u->canDo('finance.view') ? DB::table('customers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get() : [], 'species' => DB::table('species')->where('company_id', $c)->where('active', true)->get(), 'vehicles' => DB::table('vehicles')->where('company_id', $c)->where('active', true)->get(), 'drivers' => DB::table('employees')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->select('id', 'name', 'job_title')->get(), 'employees' => $u->canDo('hr.view') ? $this->scoped($r, 'employees')->where('active', true)->select('id', 'name', 'warehouse_id', 'payment_basis', 'rate')->get() : [], 'users' => $u->canDo('hr.manage') ? DB::table('users')->where('company_id', $c)->select('id', 'name', 'email')->get() : [], 'batches' => $u->canDo('operations.view') ? $batches : [], 'material_lots' => $u->canDo('operations.view') ? $lots : [], 'materials' => DB::table('material_items')->where('company_id', $c)->where('active', true)->get(), 'trips' => $this->scoped($r, 'collection_trips')->where('status', 'collecting')->select('id', 'reference', 'warehouse_id')->get(), 'processing' => $this->scoped($r, 'processing_orders')->where('status', 'in_progress')->select('id', 'reference', 'warehouse_id')->get(), 'containers' => $this->scoped($r, 'containers')->whereNotIn('status', ['closed', 'cancelled'])->select('id', 'reference', 'warehouse_id')->get(), 'sales' => $u->canDo('finance.view') ? $this->scoped($r, 'confirmed_sales')->get()->map(fn ($s) => $this->enrich($r, 'sales', $s)) : [], 'funding_accounts' => ($u->canDo('finance.post') || $u->canDo('hr.pay')) ? DB::table('accounts')->where('company_id', $c)->whereIn('system_key', ['cash', 'bank'])->select('id', 'name')->get() : [], 'currencies' => ['AED', ...DB::table('currencies')->where('company_id', $c)->where('active', true)->pluck('code')->all()], 'bases' => explode(',', self::BASES)]);
+        return response()->json(['warehouses' => DB::table('warehouses')->whereIn('id', $ids)->get(), 'locations' => DB::table('locations')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->get(), 'suppliers' => DB::table('suppliers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get(), 'customers' => $u->canDo('finance.view') ? DB::table('customers')->where('company_id', $c)->where('active', true)->select('id', 'name')->get() : [], 'species' => DB::table('species')->where('company_id', $c)->where('active', true)->get(), 'vehicles' => DB::table('vehicles')->where('company_id', $c)->where('active', true)->get(), 'drivers' => DB::table('employees')->where('company_id', $c)->whereIn('warehouse_id', $ids)->where('active', true)->select('id', 'name', 'job_title', 'warehouse_id')->get(), 'employees' => $u->canDo('hr.view') ? $this->scoped($r, 'employees')->where('active', true)->select('id', 'name', 'warehouse_id', 'payment_basis', 'rate')->get() : [], 'users' => $u->canDo('hr.manage') ? DB::table('users')->where('company_id', $c)->select('id', 'name', 'email')->get() : [], 'batches' => $u->canDo('operations.view') ? $batches : [], 'material_lots' => $u->canDo('operations.view') ? $lots : [], 'materials' => DB::table('material_items')->where('company_id', $c)->where('active', true)->get(), 'trips' => $this->scoped($r, 'collection_trips')->where('status', 'collecting')->select('id', 'reference', 'warehouse_id')->get(), 'processing' => $this->scoped($r, 'processing_orders')->where('status', 'in_progress')->select('id', 'reference', 'warehouse_id')->get(), 'containers' => $this->scoped($r, 'containers')->whereNotIn('status', ['closed', 'cancelled'])->select('id', 'reference', 'warehouse_id')->get(), 'sales' => $u->canDo('finance.view') ? $this->scoped($r, 'confirmed_sales')->get()->map(fn ($s) => $this->enrich($r, 'sales', $s)) : [], 'funding_accounts' => ($u->canDo('finance.post') || $u->canDo('hr.pay')) ? DB::table('accounts')->where('company_id', $c)->whereIn('system_key', ['cash', 'bank'])->select('id', 'name')->get() : [], 'currencies' => ['AED', ...DB::table('currencies')->where('company_id', $c)->where('active', true)->pluck('code')->all()], 'bases' => explode(',', self::BASES)]);
     }
 
     public function store(Request $r, string $resource)
@@ -355,6 +355,7 @@ class OperationsController extends Controller
                 $e = $ops->row('employees', $d['employee_id']);
                 $ops->warehouse($e->warehouse_id);
                 $ops->warehouse($d['warehouse_id']);
+                $ops->fail($e->warehouse_id !== $d['warehouse_id'], 'employee_id', 'Select an employee belonging to this warehouse.');
                 $table = $resource === 'attendance' ? 'employee_attendance' : 'employee_leave';
                 $values = collect($d)->except('idempotency_key')->all();
                 $values['company_id'] = $e->company_id;
@@ -446,12 +447,13 @@ class OperationsController extends Controller
         $ops = $this->authorize($r, 'hr.view');
         $e = $ops->row('employees', $id);
         abort_unless(in_array($e->warehouse_id, $r->user()->warehouseIds(true)), 403);
-        $rows = [];
-        foreach ($r->user()->warehouseIds(true) as $w) {
-            $rows[] = ['warehouse_id' => $w, 'warehouse' => DB::table('warehouses')->where('id', $w)->value('name'), ...$ops->employeeBalance($id, $w)];
-        }
+        $rows = [[
+            'warehouse_id' => $e->warehouse_id,
+            'warehouse' => DB::table('warehouses')->where('id', $e->warehouse_id)->value('name'),
+            ...$ops->employeeBalance($id, $e->warehouse_id),
+        ]];
 
-        return response()->json(['employee' => $e, 'balances' => $rows, 'work' => DB::table('work_entries')->where('employee_id', $id)->whereIn('warehouse_id', $r->user()->warehouseIds(true))->orderByDesc('id')->limit(100)->get(), 'payments' => DB::table('employee_payments')->where('employee_id', $id)->whereIn('warehouse_id', $r->user()->warehouseIds(true))->orderByDesc('id')->limit(100)->get()]);
+        return response()->json(['employee' => $e, 'balances' => $rows, 'work' => DB::table('work_entries')->where('employee_id', $id)->where('warehouse_id', $e->warehouse_id)->orderByDesc('id')->limit(100)->get(), 'payments' => DB::table('employee_payments')->where('employee_id', $id)->where('warehouse_id', $e->warehouse_id)->orderByDesc('id')->limit(100)->get()]);
     }
 
     public function report(Request $r)
@@ -519,7 +521,7 @@ class OperationsController extends Controller
             $totals[$key] = Decimal::sum(array_column($rows, $key));
         }
         $unallocated = DB::table('journal_entry_lines as l')->join('journal_entries as j', 'j.id', '=', 'l.journal_entry_id')->join('accounts as a', 'a.id', '=', 'l.account_id')->where('j.company_id', $r->user()->company_id)->whereNull('l.warehouse_id')->when($r->filled('from'), fn ($q) => $q->where('j.date', '>=', $r->input('from')))->when($r->filled('to'), fn ($q) => $q->where('j.date', '<=', $r->input('to')))->whereIn('a.type', ['expense', 'cogs', 'revenue'])->selectRaw('a.type, SUM(l.debit-l.credit) as balance')->groupBy('a.type')->get();
-        $canCompany = $r->user()->all_warehouses || $r->user()->canDo('company.manage');
+        $canCompany = $r->user()->isSuperAdmin();
         if (! $canCompany) {
             $unallocated = collect();
         }$companyNet = $totals['net_profit'];
@@ -527,6 +529,6 @@ class OperationsController extends Controller
             $companyNet = bcsub($companyNet, (string) $a->balance, 2);
         }
 
-        return response()->json(['combined_net_profit' => $canCompany && ! $r->filled('warehouse_id') ? $companyNet : null, 'warehouses' => $rows, 'totals' => $totals, 'unallocated_company_activity' => $unallocated, 'inventory_as_of' => 'current', 'from' => $r->input('from'), 'to' => $r->input('to')]);
+        return response()->json(['can_view_combined' => $canCompany && ! $r->filled('warehouse_id'), 'combined_net_profit' => $canCompany && ! $r->filled('warehouse_id') ? $companyNet : null, 'warehouses' => $rows, 'totals' => $totals, 'unallocated_company_activity' => $unallocated, 'inventory_as_of' => 'current', 'from' => $r->input('from'), 'to' => $r->input('to')]);
     }
 }

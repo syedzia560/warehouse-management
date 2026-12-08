@@ -56,10 +56,12 @@ export const controlPages: Record<
 export function Controls({
   resource,
   context,
+  activeWarehouse = "",
   changed,
 }: {
   resource: string;
   context: Context;
+  activeWarehouse?: string;
   changed: (s: string) => void;
 }) {
   const config = controlPages[resource];
@@ -71,12 +73,15 @@ export function Controls({
     [selectedMaterials, setSelectedMaterials] = useState<number[]>([]),
     [page, setPage] = useState(1),
     [last, setLast] = useState(1),
-    [warehouse, setWarehouse] = useState(""),
+    [warehouse, setWarehouse] = useState(activeWarehouse),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [open, setOpen] = useState(false),
     [form, setForm] = useState<Row>({
       date: today(),
+      warehouse_id: activeWarehouse
+        ? Number(activeWarehouse)
+        : (context.warehouses[0]?.id ?? ""),
       period_from: today().slice(0, 7) + "-01",
       period_to: today(),
       due_on: today(),
@@ -114,6 +119,16 @@ export function Controls({
       setError((e as Error).message);
     }
   };
+  useEffect(() => {
+    setWarehouse(activeWarehouse);
+    setPage(1);
+    setForm((f) => ({
+      ...f,
+      warehouse_id: activeWarehouse
+        ? Number(activeWarehouse)
+        : (context.warehouses[0]?.id ?? ""),
+    }));
+  }, [activeWarehouse, resource]);
   useEffect(() => {
     void load();
   }, [resource, page, warehouse]);
@@ -637,23 +652,25 @@ export function Controls({
         </section>
       ) : (
         <section className="panel">
-          <div className="table-toolbar">
-            <select
-              aria-label="Warehouse"
-              value={warehouse}
-              onChange={(e) => {
-                setWarehouse(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">All assigned warehouses</option>
-              {context.warehouses.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {context.is_super_admin && (
+            <div className="table-toolbar">
+              <select
+                aria-label="Warehouse"
+                value={warehouse}
+                onChange={(e) => {
+                  setWarehouse(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All assigned warehouses</option>
+                {context.warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="table-scroll">
             <table>
               <thead>

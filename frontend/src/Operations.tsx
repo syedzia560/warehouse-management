@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { api, date, money, today, type Row } from "./api";
 import { Button, Empty, FieldInput, Modal } from "./ui";
-import type { Context, Field } from "./types";
+import type { Context, Field, QuickIntent } from "./types";
 type Config = {
   title: string;
   detail: string;
@@ -325,16 +325,24 @@ export function OperationsPage({
   resource,
   context,
   revision,
+  activeWarehouse = "",
+  intent,
+  clearIntent,
+  launch,
   changed,
 }: {
   resource: string;
   context: Context;
   revision: number;
+  activeWarehouse?: string;
+  intent?: QuickIntent;
+  clearIntent?: () => void;
+  launch?: (intent: QuickIntent) => void;
   changed: (s: string) => void;
 }) {
   const config = operationPages[resource];
   const [scan, setScan] = useState("");
-  const [warehouse, setWarehouse] = useState("");
+  const [warehouse, setWarehouse] = useState(activeWarehouse);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [last, setLast] = useState(1);
@@ -347,18 +355,44 @@ export function OperationsPage({
     resource: string;
     action?: string;
     row?: Row;
+    preset?: Row;
   } | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
   const [tick, setTick] = useState(0);
   const can = (p: string) => context.permissions.includes(p);
+  useEffect(() => {
+    setWarehouse(activeWarehouse);
+    setPage(1);
+  }, [activeWarehouse, resource]);
   useEffect(() => {
     api("/ops/options")
       .then(setOptions)
       .catch((e) => setError(e.message));
   }, [revision, tick]);
   useEffect(() => {
+    if (!intent || intent.page !== "ops-" + resource || !options) return;
+    const act = intent.action;
+    if (act === "view" && intent.row) {
+      void view(intent.row);
+      clearIntent?.();
+      return;
+    }
+    if (act && act !== "create" && intent.row) {
+      api("/ops/" + resource + "/" + intent.row.id)
+        .then((fresh) => {
+          setDialog({ resource, action: act, row: fresh });
+        })
+        .catch((e) => setError((e as Error).message));
+      clearIntent?.();
+      return;
+    }
+    setDialog({ resource, preset: intent.preset });
+    clearIntent?.();
+  }, [intent, resource, options]);
+  useEffect(() => {
     let stale = false;
     setBusy(true);
+    const delay = query ? 150 : 0;
     const timer = setTimeout(
       () =>
         api(
@@ -378,7 +412,7 @@ export function OperationsPage({
           .finally(() => {
             if (!stale) setBusy(false);
           }),
-      170,
+      delay,
     );
     return () => {
       stale = true;
@@ -390,6 +424,10 @@ export function OperationsPage({
     setDetail(null);
     setTick((t) => t + 1);
     changed("Operation recorded successfully.");
+  };
+  const savedKeepOpen = () => {
+    setTick((t) => t + 1);
+    changed("Operation recorded. Ready for next entry.");
   };
   const view = async (row: Row) => {
     try {
@@ -534,23 +572,25 @@ export function OperationsPage({
               }}
             />
           </div>
-          {resource !== "materials" && resource !== "warehouses" && (
-            <select
-              aria-label="Filter warehouse"
-              value={warehouse}
-              onChange={(e) => {
-                setWarehouse(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">All assigned warehouses</option>
-              {context.warehouses.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          )}
+          {context.is_super_admin &&
+            resource !== "materials" &&
+            resource !== "warehouses" && (
+              <select
+                aria-label="Filter warehouse"
+                value={warehouse}
+                onChange={(e) => {
+                  setWarehouse(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All assigned warehouses</option>
+                {context.warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            )}
           <span className="record-count">{total} records</span>
         </div>
         <ErrorBox error={error} />
@@ -614,6 +654,117 @@ export function OperationsPage({
                             {text}
                           </button>
                         ))}
+                        {resource === "batches" &&
+                          Number(row.available_pieces) > 0 &&
+                          launch && (
+                            <>
+                              {row.status === "raw" &&
+                                can("operations.manage") && (
+                                  <button
+                                    className="table-link"
+                                    onClick={() =>
+                                      launch({
+                                        page: "ops-processing",
+                                        preset: {
+                                          warehouse_id: row.warehouse_id,
+                                          inputs: [
+                                            {
+                                              batch_id: row.id,
+                                              pieces: String(
+                                                row.available_pieces,
+                                              ),
+                                              weight_kg: String(
+                                                row.available_kg,
+                                              ),
+                                            },
+                                          ],
+                                        },
+                                      })
+                                    }
+                                  >
+                                    Process
+                                  </button>
+                                )}
+                              {row.status === "preserved" &&
+                                can("finance.post") &&
+                                can("shipments.manage") && (
+                                  <button
+                                    className="table-link"
+                                    onClick={() =>
+                                      launch({
+                                        page: "ops-containers",
+                                        preset: {
+                                          warehouse_id: row.warehouse_id,
+                                          items: [
+                                            {
+                                              batch_id: row.id,
+                                              pieces: String(
+                                                row.available_pieces,
+                                              ),
+                                              weight_kg: String(
+                                                row.available_kg,
+                                              ),
+                                            },
+                                          ],
+                                        },
+                                      })
+                                    }
+                                  >
+                                    Ship
+                                  </button>
+                                )}
+                              {context.warehouses.length > 1 &&
+                                can("operations.manage") && (
+                                  <button
+                                    className="table-link"
+                                    onClick={() =>
+                                      launch({
+                                        page: "ops-transfers",
+                                        preset: {
+                                          warehouse_id: row.warehouse_id,
+                                          batch_id: row.id,
+                                          pieces: String(row.available_pieces),
+                                          weight_kg: String(row.available_kg),
+                                        },
+                                      })
+                                    }
+                                  >
+                                    Transfer
+                                  </button>
+                                )}
+                            </>
+                          )}
+                        {resource === "batches" && (
+                          <a
+                            className="table-link"
+                            target="_blank"
+                            rel="noreferrer"
+                            href={"/api/batch-labels/" + row.id}
+                          >
+                            QR
+                          </a>
+                        )}
+                        {resource === "sales" &&
+                          Number(row.unallocated) > 0 &&
+                          can("finance.post") &&
+                          can("shipments.manage") &&
+                          launch && (
+                            <button
+                              className="table-link"
+                              onClick={() =>
+                                launch({
+                                  page: "ops-containers",
+                                  preset: {
+                                    warehouse_id: row.warehouse_id,
+                                    sale_id: row.id,
+                                    revenue: String(row.unallocated),
+                                  },
+                                })
+                              }
+                            >
+                              + Container
+                            </button>
+                          )}
                       </div>
                     </td>
                   </tr>
@@ -658,6 +809,7 @@ export function OperationsPage({
           options={options}
           context={context}
           saved={saved}
+          savedKeepOpen={savedKeepOpen}
           close={() => setDialog(null)}
         />
       )}
@@ -666,6 +818,12 @@ export function OperationsPage({
           resource={resource}
           row={detail}
           context={context}
+          actions={actions(detail)}
+          onAction={(action) => {
+            const targetRow = detail;
+            setDetail(null);
+            setDialog({ resource, action, row: targetRow });
+          }}
           close={() => setDetail(null)}
           jobRate={() => {
             setDetail(null);
@@ -680,52 +838,57 @@ function OperationForm({
   resource,
   action,
   row,
+  preset,
   warehouse,
   options,
   context,
   saved,
+  savedKeepOpen,
   close,
 }: {
   resource: string;
   action?: string;
   row?: Row;
+  preset?: Row;
   warehouse: string;
   options: Row;
   context: Context;
   saved: () => void;
+  savedKeepOpen?: () => void;
   close: () => void;
 }) {
   const editing = action === "edit";
-  const [form, setForm] = useState<Row>(
-    editing
-      ? { ...row }
-      : {
-          date: today(),
-          warehouse_id:
-            row?.warehouse_id ??
-            (warehouse ? Number(warehouse) : (options.warehouses[0]?.id ?? "")),
-          allocation_basis: "pieces",
-          payment_basis: "monthly",
-          basis: "job",
-          rate: "",
-          quantity: "1",
-          kind:
-            resource === "materials"
-              ? "salt"
-              : resource === "employee-payments"
-                ? "wages"
-                : "Annual leave",
-          reorder_level: "0",
-          normal_loss_pieces: "0",
-          abnormal_loss_pieces: "0",
-          currency: "AED",
-          exchange_rate: "1",
-          recognition: "dispatch",
-          status: "pending",
-          employee_id: resource === "employee-rates" ? row?.id : "",
-          active: true,
-        },
-  );
+  const initialForm = editing
+    ? { ...row }
+    : {
+        date: today(),
+        warehouse_id:
+          preset?.warehouse_id ??
+          row?.warehouse_id ??
+          (warehouse ? Number(warehouse) : (options.warehouses[0]?.id ?? "")),
+        allocation_basis: "pieces",
+        payment_basis: "monthly",
+        basis: "job",
+        rate: "",
+        quantity: "1",
+        kind:
+          resource === "materials"
+            ? "salt"
+            : resource === "employee-payments"
+              ? "wages"
+              : "Annual leave",
+        reorder_level: "0",
+        normal_loss_pieces: "0",
+        abnormal_loss_pieces: "0",
+        currency: "AED",
+        exchange_rate: "1",
+        recognition: "dispatch",
+        status: "pending",
+        employee_id: resource === "employee-rates" ? row?.id : "",
+        active: true,
+        ...preset,
+      };
+  const [form, setForm] = useState<Row>(initialForm);
   const [lines, setLines] = useState<Row[]>(
     action === "receive"
       ? row!.pickups
@@ -749,29 +912,44 @@ function OperationForm({
             ),
             discrepancy_reason: "",
           }))
-      : [
-          resource === "bills"
-            ? { amount: "", target_type: "warehouse", target_id: "" }
-            : resource === "bills"
-              ? { amount: "", target_type: "warehouse", target_id: "" }
-              : resource === "trips"
-                ? {
-                    supplier_id: "",
-                    species_id: "",
-                    collected_pieces: "",
-                    collected_kg: "",
-                    purchase_basis: "piece",
-                    rate: "",
-                  }
-                : action === "complete"
-                  ? { location_id: "", pieces: "", weight_kg: "", grade: "" }
-                  : { batch_id: "", pieces: "", weight_kg: "" },
-        ],
+      : preset?.inputs
+        ? preset.inputs
+        : preset?.items
+          ? preset.items
+          : [
+              resource === "bills"
+                ? { amount: "", target_type: "warehouse", target_id: "" }
+                : resource === "trips"
+                  ? {
+                      supplier_id: "",
+                      species_id: "",
+                      collected_pieces: "",
+                      collected_kg: "",
+                      purchase_basis: "piece",
+                      rate: "",
+                    }
+                  : action === "complete"
+                    ? { location_id: "", pieces: "", weight_kg: "", grade: "" }
+                    : { batch_id: "", pieces: "", weight_kg: "" },
+            ],
   );
   const [materials, setMaterials] = useState<Row[]>([]);
   const [key, setKey] = useState(crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const canAddAnother =
+    !action &&
+    [
+      "trips",
+      "material-lots",
+      "costs",
+      "work",
+      "employee-payments",
+      "attendance",
+      "leave",
+      "materials",
+    ].includes(resource);
   const update = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
   const draftName = `hides-draft:${context.company?.id}:${context.user.id}:${resource}`;
   const supportsDraft = !action && ["trips", "processing"].includes(resource);
@@ -950,7 +1128,7 @@ function OperationForm({
     ];
   else if (resource === "employee-rates")
     fields = [
-      f("employee_id", "Employee", "select", true, opts("employees")),
+      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
       f("job_type", "Job type"),
       f("basis", "Payment basis", "select", true, basisOptions),
       f("rate", "Agreed rate (AED)", "amount"),
@@ -959,7 +1137,7 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("driver_id", "Driver employee", "select", true, opts("drivers")),
+      f("driver_id", "Driver employee", "select", true, opts("drivers", "name", true)),
       f(
         "vehicle_id",
         "Vehicle",
@@ -1032,7 +1210,7 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("employee_id", "Employee", "select", true, opts("employees")),
+      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
       f("job_type", "Job type"),
       f("basis", "Payment basis", "select", true, basisOptions),
       f("quantity", "Units worked", "weight"),
@@ -1050,7 +1228,7 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("employee_id", "Employee", "select", true, opts("employees")),
+      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
       f("kind", "Transaction type", "select", true, [
         { value: "wages", label: "Pay accrued wages" },
         { value: "advance", label: "Give employee advance" },
@@ -1068,7 +1246,7 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("employee_id", "Employee", "select", true, opts("employees")),
+      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
       f("hours", "Hours worked", "amount"),
       f("notes", "Notes", "text", false),
     ];
@@ -1090,7 +1268,7 @@ function OperationForm({
       : [
           w,
           when,
-          f("employee_id", "Employee", "select", true, opts("employees")),
+          f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
           f("kind", "Leave type"),
           f("starts_on", "Leave starts", "date"),
           f("ends_on", "Leave ends", "date"),
@@ -1238,10 +1416,10 @@ function OperationForm({
             : v,
       ]),
     );
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitRecord = async (keepOpen = false) => {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       let body: Row = Object.fromEntries(
         fields.map((field) => [field.key, form[field.key] ?? ""]),
@@ -1290,12 +1468,39 @@ function OperationForm({
         (action ? "/" + row!.id + (editing ? "" : "/" + action) : "");
       await api(endpoint, editing ? "PATCH" : "POST", body);
       if (supportsDraft) localStorage.removeItem(draftName);
-      saved();
+      if (keepOpen) {
+        setKey(crypto.randomUUID());
+        setForm((prev) => ({
+          ...initialForm,
+          date: prev.date,
+          warehouse_id: prev.warehouse_id,
+        }));
+        if (resource === "trips") {
+          setLines([
+            {
+              supplier_id: "",
+              species_id: "",
+              collected_pieces: "",
+              collected_kg: "",
+              purchase_basis: "piece",
+              rate: "",
+            },
+          ]);
+        }
+        setNotice("Saved! Ready for the next entry.");
+        savedKeepOpen?.();
+      } else {
+        saved();
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void submitRecord(false);
   };
   const lineFields = (line: Row): Field[] => {
     if (resource === "bills")
@@ -1711,12 +1916,32 @@ function OperationForm({
               Active record
             </label>
           )}
+          {notice && (
+            <div className="inline-info" role="status">
+              {notice}
+            </div>
+          )}
           <ErrorBox error={error} />
         </div>
         <footer>
           <Button secondary onClick={close}>
             Cancel
           </Button>
+          {canAddAnother && (
+            <Button
+              secondary
+              disabled={busy}
+              onClick={() => {
+                const formEl = document.querySelector(
+                  '[role="dialog"] form',
+                ) as HTMLFormElement | null;
+                if (formEl && !formEl.reportValidity()) return;
+                void submitRecord(true);
+              }}
+            >
+              Save &amp; add another
+            </Button>
+          )}
           <Button type="submit" disabled={busy}>
             {busy ? (
               <LoaderCircle size={16} className="spin" />
@@ -1785,12 +2010,16 @@ function OperationDetail({
   resource,
   row,
   context,
+  actions = [],
+  onAction,
   close,
   jobRate,
 }: {
   resource: string;
   row: Row;
   context: Context;
+  actions?: string[][];
+  onAction?: (action: string) => void;
   close: () => void;
   jobRate: () => void;
 }) {
@@ -1899,10 +2128,20 @@ function OperationDetail({
     c.filter(([key]) => !moneyKeys.includes(key) || finance);
   return (
     <Modal
+      drawer
       title={row.reference ?? row.name ?? "Record details"}
       onClose={close}
     >
       <div className="modal-body">
+        {actions.length > 0 && onAction && (
+          <div className="drawer-actions">
+            {actions.map(([act, text]) => (
+              <Button key={act} onClick={() => onAction(act)}>
+                {text}
+              </Button>
+            ))}
+          </div>
+        )}
         {resource === "batches" && (
           <a
             target="_blank"
@@ -2159,17 +2398,30 @@ function OperationDetail({
 export function WarehouseProfit({
   context,
   revision,
+  activeWarehouse = "",
 }: {
   context: Context;
   revision: number;
+  activeWarehouse?: string;
 }) {
-  const [warehouse, setWarehouse] = useState("");
+  const [warehouse, setWarehouse] = useState(activeWarehouse);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(
+    activeWarehouse ? "?warehouse_id=" + activeWarehouse : "",
+  );
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setWarehouse(activeWarehouse);
+    const params = new URLSearchParams({
+      ...(activeWarehouse ? { warehouse_id: activeWarehouse } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    }).toString();
+    setQuery(params ? "?" + params : "");
+  }, [activeWarehouse]);
   useEffect(() => {
     setBusy(true);
     api("/ops/report" + query)
@@ -2213,19 +2465,21 @@ export function WarehouseProfit({
             );
           }}
         >
-          <FieldInput
-            field={{
-              key: "warehouse",
-              label: "Warehouse",
-              type: "select",
-              options: context.warehouses.map((w) => ({
-                value: w.id,
-                label: w.name,
-              })),
-            }}
-            value={warehouse}
-            onChange={setWarehouse}
-          />
+          {context.is_super_admin && (
+            <FieldInput
+              field={{
+                key: "warehouse",
+                label: "Warehouse",
+                type: "select",
+                options: context.warehouses.map((w) => ({
+                  value: w.id,
+                  label: w.name,
+                })),
+              }}
+              value={warehouse}
+              onChange={setWarehouse}
+            />
+          )}
           <FieldInput
             field={{ key: "from", label: "From date", type: "date" }}
             value={from}
@@ -2307,21 +2561,27 @@ export function WarehouseProfit({
                 </div>
               ))}
             </section>
-            <section className="panel reconciliation-panel">
-              <h2>Unallocated company activity</h2>
-              <p>
-                Company-wide entries from the general finance screens are shown
-                separately and are not silently assigned to a warehouse.
-              </p>
-              <DetailTable
-                title="Activity for selected dates"
-                rows={data.unallocated_company_activity}
-                columns={[
-                  ["type", "Account type"],
-                  ["balance", "Debit less credit AED"],
-                ]}
-              />
-            </section>
+            {data.can_view_combined && (
+              <section className="panel reconciliation-panel">
+                <h2>Unallocated company activity</h2>
+                <p>
+                  Company-wide entries from the general finance screens are
+                  shown separately and are not silently assigned to a warehouse.
+                </p>
+                <DetailTable
+                  title={
+                    "Activity for selected dates (Combined company net profit: AED " +
+                    money(data.combined_net_profit) +
+                    ")"
+                  }
+                  rows={data.unallocated_company_activity}
+                  columns={[
+                    ["type", "Account type"],
+                    ["balance", "Debit less credit AED"],
+                  ]}
+                />
+              </section>
+            )}
           </>
         )
       )}

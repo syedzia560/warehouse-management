@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Package, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, Package, X } from "lucide-react";
 import type { Field } from "./types";
+
 export function Button({
   children,
   onClick,
@@ -25,6 +26,7 @@ export function Button({
     </button>
   );
 }
+
 export function Empty({
   icon = <Package size={28} />,
   title,
@@ -45,6 +47,166 @@ export function Empty({
     </div>
   );
 }
+
+function ComboboxSelect({
+  field,
+  value,
+  onChange,
+}: {
+  field: Field;
+  value: any;
+  onChange: (v: string) => void;
+}) {
+  const options = field.options ?? [];
+  const selected = options.find((o) => String(o.value) === String(value ?? ""));
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const filtered = query.trim()
+    ? options.filter((o) =>
+        o.label.toLowerCase().includes(query.trim().toLowerCase()),
+      )
+    : options;
+
+  useEffect(() => {
+    setHighlight(0);
+  }, [query, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [open]);
+
+  const pick = (val: string | number) => {
+    onChange(String(val));
+    setOpen(false);
+    setQuery("");
+  };
+
+  return (
+    <div className="combobox" ref={wrapRef}>
+      <input
+        type="text"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="combobox-required"
+        required={field.required}
+        value={value === undefined || value === null ? "" : String(value)}
+        onChange={() => {}}
+      />
+      <div className="combobox-control">
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-autocomplete="list"
+          aria-label={field.label}
+          placeholder="Type to search or select…"
+          value={open ? query : (selected?.label ?? "")}
+          onFocus={() => {
+            setOpen(true);
+            setQuery("");
+          }}
+          onChange={(e) => {
+            setOpen(true);
+            setQuery(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setOpen(true);
+              setHighlight((h) => Math.min(h + 1, Math.max(0, filtered.length - 1)));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setHighlight((h) => Math.max(0, h - 1));
+            } else if (e.key === "Enter" && open) {
+              if (filtered[highlight]) {
+                e.preventDefault();
+                pick(filtered[highlight].value);
+              }
+            } else if (e.key === "Escape" && open) {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+              setQuery("");
+            }
+          }}
+        />
+        {!field.required && value !== undefined && value !== null && String(value) !== "" && (
+          <button
+            type="button"
+            className="combobox-clear"
+            aria-label={"Clear " + field.label}
+            onClick={() => {
+              onChange("");
+              setQuery("");
+            }}
+          >
+            <X size={14} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="combobox-toggle"
+          tabIndex={-1}
+          aria-label={"Toggle " + field.label}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <ChevronDown size={15} />
+        </button>
+      </div>
+      {open && (
+        <div className="combobox-menu" role="listbox">
+          {!field.required && (
+            <button
+              type="button"
+              className="combobox-option muted"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick("");
+              }}
+            >
+              None / clear selection
+            </button>
+          )}
+          {filtered.length ? (
+            filtered.slice(0, 60).map((o, idx) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={String(o.value) === String(value ?? "")}
+                key={o.value}
+                className={
+                  "combobox-option" +
+                  (idx === highlight ? " active" : "") +
+                  (String(o.value) === String(value ?? "") ? " selected" : "")
+                }
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(o.value);
+                }}
+              >
+                {o.label}
+              </button>
+            ))
+          ) : (
+            <div className="combobox-empty">No matching options</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FieldInput({
   field,
   value,
@@ -54,6 +216,21 @@ export function FieldInput({
   value: any;
   onChange: (v: string) => void;
 }) {
+  const useCombobox =
+    field.type === "select" &&
+    (field.searchable || (field.options?.length ?? 0) > 6);
+  if (useCombobox) {
+    return (
+      <div className="field">
+        <span>
+          {field.label}
+          {field.required && <b> *</b>}
+        </span>
+        <ComboboxSelect field={field} value={value} onChange={onChange} />
+        {field.hint && <small>{field.hint}</small>}
+      </div>
+    );
+  }
   return (
     <label className="field">
       <span>
@@ -113,14 +290,17 @@ export function FieldInput({
     </label>
   );
 }
+
 export function Modal({
   title,
   children,
   onClose,
+  drawer = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  drawer?: boolean;
 }) {
   const dialog = useRef<HTMLElement>(null);
   const close = useRef(onClose);
@@ -131,7 +311,7 @@ export function Modal({
     const controls = () =>
       Array.from(
         node.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]',
+          'button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]',
         ),
       ).filter((e) => !e.hidden && e.getClientRects().length > 0);
     (controls()[0] ?? node).focus();
@@ -139,6 +319,13 @@ export function Modal({
       if (e.key === "Escape") {
         e.preventDefault();
         close.current();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        const form = node.querySelector("form");
+        if (form) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
       }
       if (e.key === "Tab") {
         const list = controls();
@@ -182,7 +369,7 @@ export function Modal({
   }, []);
   return (
     <div
-      className="overlay"
+      className={"overlay" + (drawer ? " overlay-drawer" : "")}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -193,7 +380,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="modal"
+        className={"modal" + (drawer ? " modal-drawer" : "")}
       >
         <header>
           <div>

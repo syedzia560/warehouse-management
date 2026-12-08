@@ -43,13 +43,28 @@ class ErpController extends Controller
         }
         $company = $user->company_id;
 
+        $roles = [];
+        if ($user->canDo('users.manage')) {
+            $superRoleIds = DB::table('role_permissions as rp')
+                ->join('permissions as p', 'p.id', '=', 'rp.permission_id')
+                ->where('p.name', 'company.manage')
+                ->pluck('rp.role_id')
+                ->all();
+            $roles = DB::table('roles')->whereNull('company_id')->orWhere('company_id', $company)->get()->map(function ($role) use ($superRoleIds) {
+                $role->is_super_admin = in_array($role->id, $superRoleIds, true);
+
+                return $role;
+            })->all();
+        }
+
         return response()->json(['user' => $user, 'role' => DB::table('roles')->where('id', $user->role_id)->value('name'),
+            'is_super_admin' => $user->isSuperAdmin(),
             'permissions' => $user->permissionNames(),
             'mfa_setup_required' => $user->requiresMfa() && ! $user->mfa_confirmed_at,
             'company' => $company ? DB::table('companies')->find($company) : null,
             'warehouses' => $company ? DB::table('warehouses')->whereIn('id', $user->warehouseIds())->get() : [],
             'accounts' => $company && $user->canDo('finance.view') ? DB::table('accounts')->where('company_id', $company)->orderBy('code')->get() : [],
-            'roles' => $user->canDo('users.manage') ? DB::table('roles')->whereNull('company_id')->orWhere('company_id', $company)->get() : [],
+            'roles' => $roles,
         ]);
     }
 
@@ -95,16 +110,36 @@ class ErpController extends Controller
     public function dashboard(Request $r)
     {
         $company = $this->permit($r, 'dashboard.view');
+        $r->validate(['warehouse_id' => 'nullable|integer']);
+        $user = $r->user();
+        $allowedWarehouses = $user->warehouseIds(true);
+        if ($r->filled('warehouse_id')) {
+            abort_unless(in_array($r->integer('warehouse_id'), $allowedWarehouses, true), 403);
+            $scopedWarehouses = [$r->integer('warehouse_id')];
+            $financeWarehouses = $scopedWarehouses;
+        } else {
+            $scopedWarehouses = $user->warehouseIds();
+            $financeWarehouses = $user->isSuperAdmin() ? null : $allowedWarehouses;
+        }
+
         $counts = [];
-        if ($r->user()->canDo('masters.view')) {
-            foreach (['suppliers', 'customers', 'vehicles', 'species', 'locations'] as $table) {
+        if ($user->canDo('masters.view')) {
+            foreach (['suppliers', 'customers', 'vehicles', 'species'] as $table) {
                 $counts[$table] = DB::table($table)->where('company_id', $company)->count();
             }
+            $counts['locations'] = DB::table('locations')->where('company_id', $company)->whereIn('warehouse_id', $scopedWarehouses)->count();
         }
-        $stock = DB::table('stock_movements')->where('company_id', $company)->whereIn('batch_id', DB::table('inventory_batches')->whereIn('warehouse_id', $r->user()->warehouseIds())->select('id'))->selectRaw('COALESCE(SUM(pieces),0) as pieces, COALESCE(SUM(weight_kg),0) as weight_kg')->first();
-        $data = ['counts' => $counts, 'stock' => $stock, 'finance' => null, 'recent' => []];
-        if ($r->user()->canDo('finance.view')) {
-            $rows = Accounting::trialBalance($company, null, null, ($r->user()->all_warehouses || $r->user()->canDo('company.manage')) ? null : $r->user()->warehouseIds(true));
+        $stock = DB::table('stock_movements')->where('company_id', $company)->whereIn('batch_id', DB::table('inventory_batches')->whereIn('warehouse_id', $scopedWarehouses)->select('id'))->selectRaw('COALESCE(SUM(pieces),0) as pieces, COALESCE(SUM(weight_kg),0) as weight_kg')->first();
+        $data = ['counts' => $counts, 'stock' => $stock, 'finance' => null, 'recent' => [], 'queue' => [
+            'trips_to_receive' => [],
+            'processing_in_progress' => [],
+            'containers_active' => [],
+            'pending_approvals' => ['stock_adjustments' => 0, 'material_adjustments' => 0, 'payroll_runs' => 0],
+            'low_materials_count' => 0,
+            'overdue_invoices_count' => 0,
+        ]];
+        if ($user->canDo('finance.view')) {
+            $rows = Accounting::trialBalance($company, null, null, $financeWarehouses);
             $keys = DB::table('accounts')->where('company_id', $company)->pluck('system_key', 'id');
             $f = ['cash' => '0.00', 'bank' => '0.00', 'capital' => '0.00', 'owner_loans' => '0.00', 'revenue' => '0.00', 'expenses' => '0.00', 'profit' => '0.00'];
             foreach ($rows as $a) {
@@ -126,7 +161,89 @@ class ErpController extends Controller
             }
             $f['profit'] = bcsub($f['revenue'], $f['expenses'], 2);
             $data['finance'] = $f;
-            $data['recent'] = DB::table('journal_entries')->where('company_id', $company)->when(! $r->user()->all_warehouses && ! $r->user()->canDo('company.manage'), fn ($q) => $q->whereIn('warehouse_id', $r->user()->warehouseIds(true)))->orderByDesc('id')->limit(6)->get();
+            $data['recent'] = DB::table('journal_entries')->where('company_id', $company)->when($financeWarehouses !== null, fn ($q) => $q->whereIn('warehouse_id', $financeWarehouses))->orderByDesc('id')->limit(6)->get();
+            $today = now()->timezone('Asia/Dubai')->toDateString();
+            $data['queue']['overdue_invoices_count'] = DB::table('supplier_invoices')
+                ->where('company_id', $company)
+                ->whereIn('warehouse_id', $scopedWarehouses)
+                ->where('due_on', '<', $today)
+                ->where('status', '!=', 'paid')
+                ->count();
+        }
+        if ($user->canDo('operations.view')) {
+            $warehouseNames = DB::table('warehouses')->whereIn('id', $scopedWarehouses)->pluck('name', 'id');
+            $data['queue']['trips_to_receive'] = DB::table('collection_trips as t')
+                ->leftJoin('employees as e', 'e.id', '=', 't.driver_id')
+                ->where('t.company_id', $company)
+                ->whereIn('t.warehouse_id', $scopedWarehouses)
+                ->where('t.status', 'collecting')
+                ->orderBy('t.date')
+                ->orderBy('t.id')
+                ->limit(6)
+                ->select('t.id', 't.reference', 't.date', 't.warehouse_id', 'e.name as driver')
+                ->get()
+                ->map(function ($t) use ($warehouseNames) {
+                    $t->warehouse = $warehouseNames[$t->warehouse_id] ?? '';
+                    $t->pickups_count = DB::table('collection_items')->where('trip_id', $t->id)->count();
+
+                    return $t;
+                })->all();
+            $data['queue']['processing_in_progress'] = DB::table('processing_orders as p')
+                ->where('p.company_id', $company)
+                ->whereIn('p.warehouse_id', $scopedWarehouses)
+                ->where('p.status', 'in_progress')
+                ->orderBy('p.date')
+                ->orderBy('p.id')
+                ->limit(6)
+                ->select('p.id', 'p.reference', 'p.date', 'p.warehouse_id')
+                ->get()
+                ->map(function ($p) use ($warehouseNames) {
+                    $p->warehouse = $warehouseNames[$p->warehouse_id] ?? '';
+                    $p->input_pieces = (int) DB::table('processing_inputs')->where('processing_id', $p->id)->sum('pieces');
+
+                    return $p;
+                })->all();
+            $data['queue']['containers_active'] = DB::table('containers as c')
+                ->where('c.company_id', $company)
+                ->whereIn('c.warehouse_id', $scopedWarehouses)
+                ->whereIn('c.status', ['reserved', 'dispatched', 'delivered'])
+                ->orderByDesc('c.id')
+                ->limit(6)
+                ->select('c.id', 'c.reference', 'c.container_number', 'c.status', 'c.warehouse_id')
+                ->get()
+                ->map(function ($c) use ($warehouseNames) {
+                    $c->warehouse = $warehouseNames[$c->warehouse_id] ?? '';
+
+                    return $c;
+                })->all();
+            $data['queue']['pending_approvals']['stock_adjustments'] = DB::table('stock_adjustments')
+                ->where('company_id', $company)
+                ->whereIn('warehouse_id', $scopedWarehouses)
+                ->where('status', 'pending')
+                ->count();
+            $data['queue']['pending_approvals']['material_adjustments'] = DB::table('material_adjustments')
+                ->where('company_id', $company)
+                ->whereIn('warehouse_id', $scopedWarehouses)
+                ->where('status', 'pending')
+                ->count();
+            $low = 0;
+            $reorderMaterials = DB::table('material_items')->where('company_id', $company)->where('active', true)->where('reorder_level', '>', 0)->get();
+            foreach ($reorderMaterials as $material) {
+                foreach ($scopedWarehouses as $wId) {
+                    $qty = (string) DB::table('material_movements as m')->join('material_lots as l', 'l.id', '=', 'm.lot_id')->where('l.warehouse_id', $wId)->where('l.material_id', $material->id)->sum('m.quantity');
+                    if (bccomp($qty, (string) $material->reorder_level, 3) < 0) {
+                        $low++;
+                    }
+                }
+            }
+            $data['queue']['low_materials_count'] = $low;
+        }
+        if ($user->canDo('hr.view')) {
+            $data['queue']['pending_approvals']['payroll_runs'] = DB::table('payroll_runs')
+                ->where('company_id', $company)
+                ->whereIn('warehouse_id', $scopedWarehouses)
+                ->where('status', 'draft')
+                ->count();
         }
 
         return response()->json($data);
@@ -152,7 +269,7 @@ class ErpController extends Controller
         if ($resource === 'locations') {
             $q->whereIn('warehouse_id', $r->user()->warehouseIds());
         }
-        if ($resource === 'journal_entries' && ! $r->user()->all_warehouses && ! $r->user()->canDo('company.manage')) {
+        if ($resource === 'journal_entries' && ! $r->user()->isSuperAdmin()) {
             $q->where(function ($query) use ($r) {
                 $ids = $r->user()->warehouseIds(true);
                 $query->whereIn('warehouse_id', $ids)->orWhereExists(fn ($l) => $l->selectRaw('1')->from('journal_entry_lines')->whereColumn('journal_entry_id', 'journal_entries.id')->whereIn('warehouse_id', $ids));
@@ -187,7 +304,7 @@ class ErpController extends Controller
             });
         }
         if ($resource === 'journal_entries') {
-            $lines = DB::table('journal_entry_lines as l')->join('accounts as a', 'a.id', '=', 'l.account_id')->whereIn('journal_entry_id', $page->getCollection()->pluck('id'))->when(! $r->user()->all_warehouses && ! $r->user()->canDo('company.manage'), fn ($q) => $q->whereIn('l.warehouse_id', $r->user()->warehouseIds(true)))->select('l.*', 'a.code', 'a.name')->get()->groupBy('journal_entry_id');
+            $lines = DB::table('journal_entry_lines as l')->join('accounts as a', 'a.id', '=', 'l.account_id')->whereIn('journal_entry_id', $page->getCollection()->pluck('id'))->when(! $r->user()->isSuperAdmin(), fn ($q) => $q->whereIn('l.warehouse_id', $r->user()->warehouseIds(true)))->select('l.*', 'a.code', 'a.name')->get()->groupBy('journal_entry_id');
             $reversals = DB::table('journal_entries')->whereIn('reverses_id', $page->getCollection()->pluck('id'))->pluck('id', 'reverses_id');
             $page->getCollection()->transform(function ($j) use ($lines, $reversals) {
                 $j->lines = $lines->get($j->id, collect());
@@ -311,7 +428,7 @@ class ErpController extends Controller
     public function expense(Request $r)
     {
         $company = $this->permit($r, 'finance.post');
-        abort_unless($r->user()->all_warehouses || $r->user()->canDo('company.manage'), 403, 'Use warehouse operation forms for warehouse-specific financial postings.');
+        abort_unless($r->user()->isSuperAdmin(), 403, 'Use warehouse operation forms for warehouse-specific financial postings.');
         $d = $this->postingData($r);
         $v = $r->validate(['amount' => $this->moneyRule(), 'expense_account_id' => ['required', Rule::exists('accounts', 'id')->where('company_id', $company)->where('type', 'expense')], 'funding_account_id' => ['required', Rule::exists('accounts', 'id')->where('company_id', $company)->whereIn('system_key', ['cash', 'bank'])]]);
         $id = DB::transaction(function () use ($company, $d, $v) {
@@ -327,7 +444,7 @@ class ErpController extends Controller
     public function journal(Request $r)
     {
         $company = $this->permit($r, 'finance.post');
-        abort_unless($r->user()->all_warehouses || $r->user()->canDo('company.manage'), 403, 'Use warehouse operation forms for warehouse-specific financial postings.');
+        abort_unless($r->user()->isSuperAdmin(), 403, 'Use warehouse operation forms for warehouse-specific financial postings.');
         $d = $this->postingData($r);
         $v = $r->validate(['lines' => 'required|array|min:2|max:100', 'lines.*.account_id' => 'required|integer', 'lines.*.debit' => ['required', 'regex:/^(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?$/'], 'lines.*.credit' => ['required', 'regex:/^(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?$/']]);
 
@@ -337,7 +454,7 @@ class ErpController extends Controller
     public function reverse(Request $r, int $id)
     {
         $company = $this->permit($r, 'finance.reverse');
-        abort_unless($r->user()->all_warehouses || $r->user()->canDo('company.manage'), 403);
+        abort_unless($r->user()->isSuperAdmin(), 403);
         $d = $this->postingData($r);
         $reverse = DB::transaction(function () use ($company, $id, $d) {
             DB::table('companies')->where('id', $company)->lockForUpdate()->first();
@@ -362,7 +479,7 @@ class ErpController extends Controller
         $company = $this->permit($r, 'finance.view');
         $d = $r->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
 
-        return Accounting::trialBalance($company, $d['from'] ?? null, $d['to'] ?? null, ($r->user()->all_warehouses || $r->user()->canDo('company.manage')) ? null : $r->user()->warehouseIds(true));
+        return Accounting::trialBalance($company, $d['from'] ?? null, $d['to'] ?? null, $r->user()->isSuperAdmin() ? null : $r->user()->warehouseIds(true));
     }
 
     public function trialBalance(Request $r)

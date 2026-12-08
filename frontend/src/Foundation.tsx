@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api, date, type Row } from "./api";
 import { Button, FieldInput, Modal } from "./ui";
-import type { Context, Field } from "./types";
+import type { Context, Field, QuickIntent } from "./types";
 function ErrorBox({ message }: { message: string }) {
   return message ? (
     <div className="error" role="alert">
@@ -318,10 +318,15 @@ export function UserAdmin({
   }, [page, q, tick]);
   const show = (row: Row | null) => {
     setEdit(row);
+    const defaultWh = context.warehouses[0]?.id;
     setForm(
       row
         ? { ...row }
-        : { active: true, all_warehouses: false, warehouse_ids: [] },
+        : {
+            active: true,
+            all_warehouses: false,
+            warehouse_ids: defaultWh ? [defaultWh] : [],
+          },
     );
     setOpen(true);
     setError("");
@@ -444,12 +449,18 @@ export function UserAdmin({
               setBusy(true);
               setError("");
               try {
+                const selectedRole = context.roles.find(
+                  (r) => Number(r.id) === Number(form.role_id),
+                );
+                const roleIsSuper = !!selectedRole?.is_super_admin;
                 const data: Row = {
                   name: form.name,
                   email: form.email,
                   role_id: Number(form.role_id),
-                  all_warehouses: !!form.all_warehouses,
-                  warehouse_ids: form.warehouse_ids ?? [],
+                  all_warehouses: roleIsSuper,
+                  warehouse_ids: roleIsSuper
+                    ? []
+                    : (form.warehouse_ids ?? []).slice(0, 1).map(Number),
                   ...(edit
                     ? { active: form.active }
                     : { password: form.password }),
@@ -521,38 +532,35 @@ export function UserAdmin({
               )}
               <fieldset className="warehouse-access">
                 <legend>Warehouse access</legend>
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={!!form.all_warehouses}
-                    onChange={(e) => change("all_warehouses", e.target.checked)}
+                {context.roles.find(
+                  (r) => Number(r.id) === Number(form.role_id),
+                )?.is_super_admin ? (
+                  <div className="inline-info">
+                    Super Admin — full access to all company warehouses and
+                    combined reports.
+                  </div>
+                ) : (
+                  <FieldInput
+                    field={{
+                      key: "assigned_warehouse",
+                      label: "Assigned warehouse",
+                      type: "select",
+                      required: true,
+                      options: context.warehouses.map((w) => ({
+                        value: w.id,
+                        label: w.name,
+                      })),
+                    }}
+                    value={form.warehouse_ids?.[0] ?? ""}
+                    onChange={(v) => {
+                      change("all_warehouses", false);
+                      change("warehouse_ids", v ? [Number(v)] : []);
+                    }}
                   />
-                  All company warehouses
-                </label>
-                {!form.all_warehouses &&
-                  context.warehouses.map((w) => (
-                    <label className="checkbox" key={w.id}>
-                      <input
-                        type="checkbox"
-                        checked={(form.warehouse_ids ?? []).includes(w.id)}
-                        onChange={(e) =>
-                          change(
-                            "warehouse_ids",
-                            e.target.checked
-                              ? [...(form.warehouse_ids ?? []), w.id]
-                              : (form.warehouse_ids ?? []).filter(
-                                  (id: number) => id !== w.id,
-                                ),
-                          )
-                        }
-                      />
-                      {w.name}
-                    </label>
-                  ))}
+                )}
                 <p className="muted">
-                  Warehouse access limits operational stock, employee and
-                  financial records. Owner/company administrators retain access
-                  to all warehouses.
+                  Each warehouse is managed separately. Only Super Admin (Owner)
+                  accounts can view all warehouses and combined reports.
                 </p>
               </fieldset>
               <ErrorBox message={error} />
@@ -1361,15 +1369,20 @@ export function MasterSettings({ context }: { context: Context }) {
 }
 export function WorkspaceTools({
   revision,
+  context,
   navigate,
+  launch,
 }: {
   revision: number;
+  context: Context;
   navigate: (page: string, q?: string) => void;
+  launch: (intent: QuickIntent) => void;
 }) {
   const [search, setSearch] = useState(false);
   const [notification, setNotification] = useState(false);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Row[]>([]);
+  const [highlight, setHighlight] = useState(0);
   const [inbox, setInbox] = useState<Row>({
     unread: 0,
     items: { data: [], last_page: 1 },
@@ -1377,6 +1390,152 @@ export function WorkspaceTools({
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const can = (p: string) =>
+    p === "self" || context.permissions.includes(p);
+
+  const quickActions: {
+    label: string;
+    detail: string;
+    permission: string;
+    intent: NonNullable<QuickIntent>;
+  }[] = [
+    {
+      label: "New collection trip",
+      detail: "Schedule slaughterhouse pickups",
+      permission: "operations.manage",
+      intent: { page: "ops-trips", action: "create" },
+    },
+    {
+      label: "Start salting & processing",
+      detail: "Issue raw hides and consumables to WIP",
+      permission: "operations.manage",
+      intent: { page: "ops-processing", action: "create" },
+    },
+    {
+      label: "Receive consumables",
+      detail: "Log salt, chemical, or packing lot",
+      permission: "operations.manage",
+      intent: { page: "ops-material-lots", action: "create" },
+    },
+    {
+      label: "Confirm customer sale",
+      detail: "Record export order & currency rate",
+      permission: "finance.post",
+      intent: { page: "ops-sales", action: "create" },
+    },
+    {
+      label: "Prepare container",
+      detail: "Reserve finished batches for shipment",
+      permission: "shipments.manage",
+      intent: { page: "ops-containers", action: "create" },
+    },
+    {
+      label: "Record worker earnings",
+      detail: "Accrue salary or piecework job",
+      permission: "hr.manage",
+      intent: { page: "ops-work", action: "create" },
+    },
+    {
+      label: "Record attendance",
+      detail: "Log employee daily hours",
+      permission: "hr.manage",
+      intent: { page: "ops-attendance", action: "create" },
+    },
+    {
+      label: "Record warehouse cost",
+      detail: "Post direct trip, processing, or overhead cost",
+      permission: "finance.post",
+      intent: { page: "ops-costs", action: "create" },
+    },
+  ].filter(
+    (a) =>
+      can(a.permission) &&
+      (a.intent.page !== "ops-containers" || can("finance.post")),
+  );
+
+  const quickPages: { page: string; label: string; permission: string }[] = [
+    { page: "dashboard", label: "Dashboard", permission: "dashboard.view" },
+    { page: "ops-trips", label: "Collection trips", permission: "operations.view" },
+    { page: "ops-batches", label: "Skin stock & batches", permission: "operations.view" },
+    { page: "ops-processing", label: "Salting & processing", permission: "operations.view" },
+    { page: "ops-material-lots", label: "Consumables inventory", permission: "operations.view" },
+    { page: "ops-sales", label: "Confirmed customer sales", permission: "finance.view" },
+    { page: "ops-containers", label: "Containers & shipments", permission: "operations.view" },
+    { page: "ops-transfers", label: "Warehouse transfers", permission: "operations.view" },
+    { page: "ops-employees", label: "Employees & drivers", permission: "hr.view" },
+    { page: "ops-work", label: "Salary & job accruals", permission: "hr.view" },
+    { page: "ops-employee-payments", label: "Salary payments & advances", permission: "hr.view" },
+    { page: "control-adjustments", label: "Counts, losses & supplier returns", permission: "operations.view" },
+    { page: "control-invoices", label: "Supplier invoice matching", permission: "finance.view" },
+    { page: "control-payroll", label: "Payroll runs & payslips", permission: "hr.view" },
+    { page: "control-documents", label: "Shipment documents & checklist", permission: "operations.view" },
+    { page: "suppliers", label: "Slaughterhouses & suppliers", permission: "masters.view" },
+    { page: "customers", label: "Customers", permission: "masters.view" },
+    { page: "warehouse-profit", label: "Warehouse profit & reconciliation", permission: "finance.view" },
+    { page: "reports", label: "Trial balance", permission: "finance.view" },
+    { page: "journals", label: "General ledger", permission: "finance.view" },
+    { page: "users", label: "Users & roles", permission: "users.manage" },
+  ].filter((p) => can(p.permission));
+
+  const term = q.trim().toLowerCase();
+  const matchedActions = quickActions
+    .filter(
+      (a) =>
+        !term ||
+        a.label.toLowerCase().includes(term) ||
+        a.detail.toLowerCase().includes(term),
+    )
+    .slice(0, term ? 6 : 5);
+  const matchedPages = quickPages
+    .filter((p) => !term || p.label.toLowerCase().includes(term))
+    .slice(0, term ? 6 : 5);
+
+  const paletteItems: {
+    key: string;
+    title: string;
+    meta: string;
+    kind: "action" | "page" | "record";
+    run: () => void;
+  }[] = [
+    ...results.map((r, i) => ({
+      key: `rec-${r.page}-${r.id}-${i}`,
+      title: String(r.title ?? ""),
+      meta: `${String(r.page).replace(/^ops-/, "").replaceAll("_", " ")} · ${r.reference ?? "Record " + r.id}`,
+      kind: "record" as const,
+      run: () => {
+        navigate(r.page, String(r.reference ?? r.title ?? ""));
+        setSearch(false);
+        setQ("");
+      },
+    })),
+    ...matchedActions.map((a) => ({
+      key: `act-${a.intent.page}`,
+      title: a.label,
+      meta: `Quick action · ${a.detail}`,
+      kind: "action" as const,
+      run: () => {
+        launch(a.intent);
+        setSearch(false);
+        setQ("");
+      },
+    })),
+    ...matchedPages.map((p) => ({
+      key: `pg-${p.page}`,
+      title: p.label,
+      meta: "Go to screen",
+      kind: "page" as const,
+      run: () => {
+        navigate(p.page);
+        setSearch(false);
+        setQ("");
+      },
+    })),
+  ];
+
+  useEffect(() => {
+    setHighlight(0);
+  }, [q, results.length, search]);
+
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -1431,7 +1590,7 @@ export function WorkspaceTools({
       <button
         className="icon-btn"
         aria-label="Search workspace"
-        title="Search workspace (Ctrl / Command K)"
+        title="Command palette & search (Ctrl / Command K)"
         onClick={() => {
           setError("");
           setSearch(true);
@@ -1453,47 +1612,60 @@ export function WorkspaceTools({
         )}
       </button>
       {search && (
-        <Modal title="Search workspace" onClose={() => setSearch(false)}>
+        <Modal
+          title="Quick jump & search"
+          onClose={() => setSearch(false)}
+        >
           <div className="modal-body">
             <label className="field">
-              <span>Search records available to your role</span>
+              <span>Run an action, open a screen, or search records (↑/↓ & Enter)</span>
               <input
                 autoFocus
                 placeholder="Enter at least two characters…"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHighlight((h) =>
+                      Math.min(h + 1, Math.max(0, paletteItems.length - 1)),
+                    );
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHighlight((h) => Math.max(0, h - 1));
+                  } else if (e.key === "Enter" && paletteItems[highlight]) {
+                    e.preventDefault();
+                    paletteItems[highlight].run();
+                  }
+                }}
                 maxLength={100}
               />
             </label>
             <ErrorBox message={error} />
-            {loading ? (
+            {loading && (
               <p>
                 <LoaderCircle size={15} className="spin" />
-                Searching…
+                Searching records…
               </p>
-            ) : (
-              <div className="search-results">
-                {results.map((r, i) => (
-                  <button
-                    key={r.page + "-" + r.id + "-" + i}
-                    onClick={() => {
-                      navigate(r.page, r.title);
-                      setSearch(false);
-                      setQ("");
-                    }}
-                  >
-                    <strong>{r.title}</strong>
-                    <small>
-                      {r.page.replaceAll("_", " ")} ·{" "}
-                      {r.reference ?? "Record " + r.id}
-                    </small>
-                  </button>
-                ))}
-                {q.length >= 2 && !results.length && (
-                  <p>No matching accessible records.</p>
-                )}
-              </div>
             )}
+            <div className="search-results">
+              {paletteItems.map((item, i) => (
+                <button
+                  key={item.key}
+                  className={
+                    "palette-item" + (i === highlight ? " active" : "")
+                  }
+                  onMouseEnter={() => setHighlight(i)}
+                  onClick={item.run}
+                >
+                  <strong>{item.title}</strong>
+                  <small>{item.meta}</small>
+                </button>
+              ))}
+              {q.trim().length >= 2 && !loading && !paletteItems.length && (
+                <p>No matching actions, screens, or records.</p>
+              )}
+            </div>
           </div>
         </Modal>
       )}

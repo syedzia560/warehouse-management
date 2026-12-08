@@ -2,7 +2,7 @@ import { Controls, controlPages } from "./Controls";
 import { OperationsPage, WarehouseProfit, operationPages } from "./Operations";
 import { Login } from "./Auth";
 import { Button, Empty, FieldInput, Modal } from "./ui";
-import type { Context, Field } from "./types";
+import type { Context, Field, QuickIntent } from "./types";
 import {
   SecuritySettings,
   UserAdmin,
@@ -363,14 +363,41 @@ function Onboarding({ done }: { done: () => void }) {
   );
 }
 export default function App() {
+  const readHash = () => {
+    const raw = window.location.hash.replace(/^#\/?/, "");
+    const [p, qs] = raw.split("?");
+    const params = new URLSearchParams(qs ?? "");
+    return { page: p || "dashboard", w: params.get("w") ?? "" };
+  };
+  const initialHash = readHash();
   const [context, setContext] = useState<Context | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
-  const [page, setPage] = useState("dashboard");
+  const [page, setPage] = useState(initialHash.page);
   const [searchTerm, setSearchTerm] = useState("");
+  const [activeWarehouse, setActiveWarehouse] = useState(initialHash.w);
+  const [intent, setIntent] = useState<QuickIntent>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<
+    Record<string, boolean>
+  >({});
+  const syncHash = (p: string, w: string) => {
+    const target = `#/${p}${w ? "?w=" + encodeURIComponent(w) : ""}`;
+    if (window.location.hash !== target) {
+      window.location.hash = target;
+    }
+  };
   const navigate = (p: string, q = "") => {
     setSearchTerm(q);
     setPage(p);
+    syncHash(p, activeWarehouse);
+  };
+  const launch = (next: QuickIntent) => {
+    if (!next) return;
+    setIntent(next);
+    setSearchTerm("");
+    setPage(next.page);
+    syncHash(next.page, activeWarehouse);
+    setCollapsed(false);
   };
   const [collapsed, setCollapsed] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -387,7 +414,20 @@ export default function App() {
         setError("");
         return;
       }
-      setContext(await api<Context>("/bootstrap"));
+      const ctx = await api<Context>("/bootstrap");
+      setContext(ctx);
+      if (ctx.company) {
+        if (!ctx.is_super_admin) {
+          const only = String(ctx.warehouses[0]?.id ?? "");
+          setActiveWarehouse(only);
+        } else {
+          const savedWh =
+            readHash().w ||
+            localStorage.getItem(`hides-warehouse:${ctx.company.id}`) ||
+            "";
+          setActiveWarehouse(savedWh);
+        }
+      }
       setError("");
     } catch (e) {
       if ((e as ApiError).status === 401) {
@@ -404,8 +444,17 @@ export default function App() {
       setContext(null);
       setPage("dashboard");
     };
+    const onHash = () => {
+      const next = readHash();
+      setPage(next.page);
+      if (next.w && context?.is_super_admin) setActiveWarehouse(next.w);
+    };
     window.addEventListener("hides-session-expired", expired);
-    return () => window.removeEventListener("hides-session-expired", expired);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hides-session-expired", expired);
+      window.removeEventListener("hashchange", onHash);
+    };
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -421,9 +470,18 @@ export default function App() {
     setRevision((r) => r + 1);
     load();
   };
-  const success = (message: string) => {
+  const softRefresh = () => setRevision((r) => r + 1);
+  const success = (message: string, reloadContext = false) => {
     setToast(message);
-    refresh();
+    if (reloadContext) refresh();
+    else softRefresh();
+  };
+  const selectWarehouse = (w: string) => {
+    setActiveWarehouse(w);
+    if (context?.company) {
+      localStorage.setItem(`hides-warehouse:${context.company.id}`, w);
+    }
+    syncHash(page, w);
   };
   if (!ready)
     return (
@@ -609,26 +667,40 @@ export default function App() {
             const visible = group.items.filter((item) =>
               can(item[3] as string),
             );
+            const isCollapsed = !!collapsedGroups[group.label];
             return (
               visible.length > 0 && (
                 <div className="nav-group" key={group.label}>
-                  <span>{group.label}</span>
-                  {visible.map(([id, title, Icon]) => (
-                    <button
-                      aria-label={title as string}
-                      title={title as string}
-                      className={page === id ? "active" : ""}
-                      key={id as string}
-                      onClick={() => {
-                        navigate(id as string);
-                        setCollapsed(false);
-                      }}
-                    >
-                      {typeof Icon !== "string" && <Icon size={iconSize} />}
-                      <span>{title as string}</span>
-                      {page === id && <span className="active-dot" />}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    className="nav-group-toggle"
+                    aria-expanded={!isCollapsed}
+                    onClick={() =>
+                      setCollapsedGroups((g) => ({
+                        ...g,
+                        [group.label]: !g[group.label],
+                      }))
+                    }
+                  >
+                    <span>{group.label}</span>
+                  </button>
+                  {!isCollapsed &&
+                    visible.map(([id, title, Icon]) => (
+                      <button
+                        aria-label={title as string}
+                        title={title as string}
+                        className={page === id ? "active" : ""}
+                        key={id as string}
+                        onClick={() => {
+                          navigate(id as string);
+                          setCollapsed(false);
+                        }}
+                      >
+                        {typeof Icon !== "string" && <Icon size={iconSize} />}
+                        <span>{title as string}</span>
+                        {page === id && <span className="active-dot" />}
+                      </button>
+                    ))}
                 </div>
               )
             );
@@ -636,7 +708,7 @@ export default function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="foundation-badge">
-            <span className="live-dot" /> Operations release <span>0.3</span>
+            <span className="live-dot" /> Operations release <span>0.4</span>
           </div>
           <p>Collections → Processing → Batches → Containers</p>
           <button
@@ -681,7 +753,32 @@ export default function App() {
             <strong>{activeTitle}</strong>
           </div>
           <div className="top-actions">
-            <WorkspaceTools revision={revision} navigate={navigate} />
+            {context.is_super_admin ? (
+              <select
+                aria-label="Active warehouse"
+                className="warehouse-switcher"
+                value={activeWarehouse}
+                onChange={(e) => selectWarehouse(e.target.value)}
+              >
+                <option value="">All warehouses (Combined)</option>
+                {context.warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="warehouse-badge" title="Assigned warehouse">
+                <Warehouse size={14} />
+                {context.warehouses[0]?.name ?? "Warehouse"}
+              </span>
+            )}
+            <WorkspaceTools
+              revision={revision}
+              context={context}
+              navigate={navigate}
+              launch={launch}
+            />
             <span className="timezone">Asia/Dubai</span>
             <span className="connection">
               <span className="live-dot" /> Connected
@@ -703,32 +800,43 @@ export default function App() {
             <Controls
               resource={page.slice(8)}
               context={context}
-              changed={success}
+              activeWarehouse={activeWarehouse}
+              changed={(m) => success(m)}
             />
           ) : page.startsWith("ops-") ? (
             <OperationsPage
               resource={page.slice(4)}
               context={context}
               revision={revision}
-              changed={success}
+              activeWarehouse={activeWarehouse}
+              intent={intent}
+              clearIntent={() => setIntent(null)}
+              launch={launch}
+              changed={(m) => success(m, page === "ops-warehouses")}
             />
           ) : page === "warehouse-profit" ? (
-            <WarehouseProfit context={context} revision={revision} />
+            <WarehouseProfit
+              context={context}
+              revision={revision}
+              activeWarehouse={activeWarehouse}
+            />
           ) : page === "security" ? (
             <SecuritySettings />
           ) : page === "users" ? (
-            <UserAdmin context={context} changed={success} />
+            <UserAdmin context={context} changed={(m) => success(m, true)} />
           ) : page === "roles" ? (
-            <RoleAdmin changed={success} />
+            <RoleAdmin changed={(m) => success(m, true)} />
           ) : page === "settings" ? (
-            <CompanySettings changed={success} />
+            <CompanySettings changed={(m) => success(m, true)} />
           ) : page === "masters" ? (
             <MasterSettings context={context} />
           ) : page === "dashboard" ? (
             <Dashboard
               context={context}
               revision={revision}
-              navigate={setPage}
+              activeWarehouse={activeWarehouse}
+              navigate={navigate}
+              launch={launch}
             />
           ) : page === "reports" ? (
             <Report revision={revision} canExport={can("finance.export")} />
@@ -738,10 +846,46 @@ export default function App() {
               context={context}
               revision={revision}
               initialQuery={searchTerm}
-              success={success}
+              success={(m) => success(m)}
             />
           )}
         </main>
+        <nav className="mobile-bottom-nav" aria-label="Quick navigation">
+          {[
+            ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
+            ...(can("operations.view")
+              ? [
+                  ["ops-trips", "Trips", Truck, "operations.view"],
+                  ["ops-batches", "Stock", Package, "operations.view"],
+                  ["ops-containers", "Containers", Warehouse, "operations.view"],
+                ]
+              : can("finance.view")
+                ? [
+                    ["journals", "Ledger", FileClock, "finance.view"],
+                    ["warehouse-profit", "Profit", Scale, "finance.view"],
+                  ]
+                : []),
+          ]
+            .slice(0, 4)
+            .map(([id, labelText, Icon]) => {
+              const IconComp = Icon as typeof LayoutDashboard;
+              return (
+                <button
+                  key={id as string}
+                  type="button"
+                  className={page === id ? "active" : ""}
+                  onClick={() => navigate(id as string)}
+                >
+                  <IconComp size={18} />
+                  <span>{labelText as string}</span>
+                </button>
+              );
+            })}
+          <button type="button" onClick={() => setCollapsed(true)}>
+            <Menu size={18} />
+            <span>More</span>
+          </button>
+        </nav>
         <footer className="app-footer">
           <span>
             HIDES ERP <span>·</span> {context.company.name}
@@ -763,23 +907,104 @@ export default function App() {
 function Dashboard({
   context,
   revision,
+  activeWarehouse,
   navigate,
+  launch,
 }: {
   context: Context;
   revision: number;
+  activeWarehouse: string;
   navigate: (p: string) => void;
+  launch: (intent: QuickIntent) => void;
 }) {
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api("/dashboard")
+    api("/dashboard" + (activeWarehouse ? "?warehouse_id=" + activeWarehouse : ""))
       .then(setData)
       .catch((e) => setError(e.message));
-  }, [revision]);
+  }, [revision, activeWarehouse]);
   if (error) return <div className="error">{error}</div>;
   if (!data) return <div className="skeleton" />;
   const f = data.finance;
+  const q = data.queue ?? {
+    trips_to_receive: [],
+    processing_in_progress: [],
+    containers_active: [],
+    pending_approvals: {},
+    low_materials_count: 0,
+    overdue_invoices_count: 0,
+  };
   const can = (p: string) => context.permissions.includes(p);
+  const firstDayEmpty =
+    (!f || f.capital === "0.00") && (data.counts?.suppliers ?? 0) === 0;
+  const quickButtons: {
+    label: string;
+    permission: string;
+    intent: NonNullable<QuickIntent>;
+  }[] = [
+    {
+      label: "New trip",
+      permission: "operations.manage",
+      intent: { page: "ops-trips", action: "create" },
+    },
+    {
+      label: "Start processing",
+      permission: "operations.manage",
+      intent: { page: "ops-processing", action: "create" },
+    },
+    {
+      label: "Receive supplies",
+      permission: "operations.manage",
+      intent: { page: "ops-material-lots", action: "create" },
+    },
+    {
+      label: "Prepare container",
+      permission: "shipments.manage",
+      intent: { page: "ops-containers", action: "create" },
+    },
+    {
+      label: "Record earnings",
+      permission: "hr.manage",
+      intent: { page: "ops-work", action: "create" },
+    },
+    {
+      label: "Warehouse cost",
+      permission: "finance.post",
+      intent: { page: "ops-costs", action: "create" },
+    },
+  ].filter(
+    (b) =>
+      can(b.permission) &&
+      (b.intent.page !== "ops-containers" || can("finance.post")),
+  );
+  const alertPills: { label: string; count: number; page: string }[] = [
+    {
+      label: "Pending stock counts",
+      count: q.pending_approvals?.stock_adjustments ?? 0,
+      page: "control-adjustments",
+    },
+    {
+      label: "Pending supply counts",
+      count: q.pending_approvals?.material_adjustments ?? 0,
+      page: "control-material-counts",
+    },
+    {
+      label: "Draft payroll runs",
+      count: q.pending_approvals?.payroll_runs ?? 0,
+      page: "control-payroll",
+    },
+    {
+      label: "Low consumables",
+      count: q.low_materials_count ?? 0,
+      page: "ops-material-lots",
+    },
+    {
+      label: "Overdue supplier invoices",
+      count: q.overdue_invoices_count ?? 0,
+      page: "control-invoices",
+    },
+  ].filter((p) => p.count > 0);
   const stats = f
     ? [
         ["Cash balance", null, Wallet, "Actual ledger balances"],
@@ -818,7 +1043,16 @@ function Dashboard({
           <span className="eyebrow">BUSINESS OVERVIEW</span>
           <h1>Dashboard</h1>
           <p>
-            Your business at a glance. Every number, connected to your records.
+            Fast-access operations queue and real-time figures
+            {activeWarehouse
+              ? " for " +
+                (context.warehouses.find(
+                  (w) => String(w.id) === activeWarehouse,
+                )?.name ?? "selected warehouse")
+              : context.is_super_admin
+                ? " across all warehouses"
+                : ""}
+            .
           </p>
         </div>
         <div className="date-chip">
@@ -826,38 +1060,203 @@ function Dashboard({
           {date(today())}
         </div>
       </div>
-      <section className="welcome">
-        <div>
-          <span className="tag">YOUR WORKSPACE IS READY</span>
-          <h2>Build your business on a clear foundation.</h2>
-          <p>
-            Start with your investment, add your business partners,
-            <br className="desktop" /> and keep every financial entry connected.
-          </p>
+      {quickButtons.length > 0 && (
+        <div className="quick-bar" aria-label="Quick actions">
+          {quickButtons.map((b) => (
+            <Button key={b.label} onClick={() => launch(b.intent)}>
+              <Plus size={15} />
+              {b.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {alertPills.length > 0 && (
+        <div className="alert-pills">
+          {alertPills.map((p) => (
+            <button
+              key={p.page}
+              type="button"
+              className="alert-pill"
+              onClick={() => navigate(p.page)}
+            >
+              <b>{p.count}</b> {p.label} <ArrowRight size={13} />
+            </button>
+          ))}
+        </div>
+      )}
+      {firstDayEmpty && (
+        <section className="welcome">
           <div>
-            {can("company.manage") && (
-              <Button onClick={() => navigate("capital")}>
-                Record owner capital <ArrowUpRight size={17} />
-              </Button>
-            )}
-            {can("masters.create") && (
-              <button
-                className="text-button"
-                onClick={() => navigate("suppliers")}
-              >
-                Add a supplier <ArrowRight size={16} />
-              </button>
-            )}
+            <span className="tag">YOUR WORKSPACE IS READY</span>
+            <h2>Build your business on a clear foundation.</h2>
+            <p>
+              Start with your investment, add your business partners,
+              <br className="desktop" /> and keep every financial entry connected.
+            </p>
+            <div>
+              {can("company.manage") && (
+                <Button onClick={() => navigate("capital")}>
+                  Record owner capital <ArrowUpRight size={17} />
+                </Button>
+              )}
+              {can("masters.create") && (
+                <button
+                  className="text-button"
+                  onClick={() => navigate("suppliers")}
+                >
+                  Add a supplier <ArrowRight size={16} />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="welcome-symbol">
-          <Warehouse size={76} strokeWidth={1} />
-          <span>
-            <ShieldCheck size={16} />
-            Traceable. Balanced. Connected.
-          </span>
-        </div>
-      </section>
+          <div className="welcome-symbol">
+            <Warehouse size={76} strokeWidth={1} />
+            <span>
+              <ShieldCheck size={16} />
+              Traceable. Balanced. Connected.
+            </span>
+          </div>
+        </section>
+      )}
+      {can("operations.view") &&
+        (q.trips_to_receive.length > 0 ||
+          q.processing_in_progress.length > 0 ||
+          q.containers_active.length > 0) && (
+          <div className="queue-grid">
+            <section className="panel queue-card">
+              <header>
+                <div>
+                  <h2>Trips to receive</h2>
+                  <p>Collection trips awaiting warehouse GRN</p>
+                </div>
+                <button
+                  className="text-button"
+                  onClick={() => navigate("ops-trips")}
+                >
+                  All trips <ArrowRight size={14} />
+                </button>
+              </header>
+              {q.trips_to_receive.length ? (
+                <div className="queue-list">
+                  {q.trips_to_receive.map((t: Row) => (
+                    <div className="queue-row" key={t.id}>
+                      <div>
+                        <strong>{t.reference}</strong>
+                        <small>
+                          {t.warehouse} · {t.driver ?? "Driver"} · {t.pickups_count} pickups
+                        </small>
+                      </div>
+                      {can("operations.approve") && (
+                        <button
+                          className="table-link"
+                          onClick={() =>
+                            launch({
+                              page: "ops-trips",
+                              action: "receive",
+                              row: t,
+                            })
+                          }
+                        >
+                          Receive
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">No open trips waiting for receiving.</p>
+              )}
+            </section>
+            <section className="panel queue-card">
+              <header>
+                <div>
+                  <h2>Processing in progress</h2>
+                  <p>Active salting & curing jobs</p>
+                </div>
+                <button
+                  className="text-button"
+                  onClick={() => navigate("ops-processing")}
+                >
+                  All jobs <ArrowRight size={14} />
+                </button>
+              </header>
+              {q.processing_in_progress.length ? (
+                <div className="queue-list">
+                  {q.processing_in_progress.map((p: Row) => (
+                    <div className="queue-row" key={p.id}>
+                      <div>
+                        <strong>{p.reference}</strong>
+                        <small>
+                          {p.warehouse} · {p.input_pieces} pcs · {date(p.date)}
+                        </small>
+                      </div>
+                      {can("operations.approve") && (
+                        <button
+                          className="table-link"
+                          onClick={() =>
+                            launch({
+                              page: "ops-processing",
+                              action: "complete",
+                              row: p,
+                            })
+                          }
+                        >
+                          Complete
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">No processing orders in progress.</p>
+              )}
+            </section>
+            <section className="panel queue-card">
+              <header>
+                <div>
+                  <h2>Active containers</h2>
+                  <p>Reserved, dispatched, and delivered shipments</p>
+                </div>
+                <button
+                  className="text-button"
+                  onClick={() => navigate("ops-containers")}
+                >
+                  All shipments <ArrowRight size={14} />
+                </button>
+              </header>
+              {q.containers_active.length ? (
+                <div className="queue-list">
+                  {q.containers_active.map((c: Row) => (
+                    <div className="queue-row" key={c.id}>
+                      <div>
+                        <strong>
+                          {c.reference} · {c.container_number}
+                        </strong>
+                        <small>
+                          {c.warehouse} · {c.status}
+                        </small>
+                      </div>
+                      <button
+                        className="table-link"
+                        onClick={() =>
+                          launch({
+                            page: "ops-containers",
+                            action: "view",
+                            row: c,
+                          })
+                        }
+                      >
+                        Open
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">No open containers right now.</p>
+              )}
+            </section>
+          </div>
+        )}
       <div className="stats">
         {stats.map(([label, value, Icon, detail]) => (
           <section className="stat" key={String(label)}>

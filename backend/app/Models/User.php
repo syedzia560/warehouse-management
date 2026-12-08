@@ -22,6 +22,11 @@ class User extends Authenticatable
         return ['password' => 'hashed', 'active' => 'boolean', 'all_warehouses' => 'boolean', 'auth_version' => 'integer', 'mfa_secret' => 'encrypted', 'mfa_recovery_hashes' => 'encrypted:array', 'mfa_confirmed_at' => 'datetime', 'mfa_last_counter' => 'integer'];
     }
 
+    public function isSuperAdmin(): bool
+    {
+        return $this->active && $this->canDo('company.manage');
+    }
+
     public function requiresMfa(): bool
     {
         return config('security.require_privileged_mfa') && ($this->canDo('finance.post') || $this->canDo('users.manage') || $this->canDo('company.manage') || $this->canDo('roles.manage'));
@@ -43,7 +48,7 @@ class User extends Authenticatable
             return [];
         }
         $q = DB::table('warehouses')->where('company_id', $this->company_id)->when(! $includeInactive, fn ($q) => $q->where('active', true));
-        if (! $this->all_warehouses && ! $this->canDo('company.manage')) {
+        if (! $this->isSuperAdmin()) {
             $q->whereIn('id', DB::table('user_warehouses')->where('user_id', $this->id)->select('warehouse_id'));
         }
 

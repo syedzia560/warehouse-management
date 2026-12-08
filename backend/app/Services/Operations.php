@@ -170,6 +170,7 @@ class Operations
         $this->warehouse($d['warehouse_id']);
         $driver = $this->row('employees', $d['driver_id']);
         $this->fail(! $driver->active, 'driver_id', 'Select an active driver employee.');
+        $this->fail($driver->warehouse_id !== $d['warehouse_id'], 'driver_id', 'Select a driver belonging to this warehouse.');
         $vehicle = $this->row('vehicles', $d['vehicle_id']);
         $this->warehouse($driver->warehouse_id);
         $this->fail(! $vehicle->active, 'vehicle_id', 'Vehicle is inactive.');
@@ -431,6 +432,7 @@ class Operations
     {
         $employee = $this->row('employees', $d['employee_id']);
         $this->warehouse($employee->warehouse_id);
+        $this->fail($employee->warehouse_id !== $d['warehouse_id'], 'employee_id', 'Select an employee belonging to this warehouse.');
         $this->fail(! $employee->active, 'employee_id', 'Employee is inactive.');
         $this->fail($d['basis'] === 'monthly' && DB::table('work_entries')->where('employee_id', $employee->id)->where('job_type', $d['job_type'])->where('basis', 'monthly')->whereBetween('date', [substr($d['date'], 0, 7).'-01', Carbon::parse($d['date'])->endOfMonth()->format('Y-m-d')])->exists(), 'date', 'This monthly job has already been accrued for this employee.');
         $this->fail($d['basis'] === 'monthly' && bccomp((string) $d['quantity'], '1', 3) !== 0, 'quantity', 'A monthly salary accrual must use one month.');
@@ -454,6 +456,7 @@ class Operations
         $e = $this->row('employees', $d['employee_id']);
         $this->warehouse($e->warehouse_id);
         $this->warehouse($d['warehouse_id']);
+        $this->fail($e->warehouse_id !== $d['warehouse_id'], 'employee_id', 'Select an employee belonging to this warehouse.');
         $balances = $this->employeeBalance($e->id, $d['warehouse_id']);
         $this->fail($d['kind'] === 'wages' && bccomp($d['amount'], $balances['payable'], 2) > 0, 'amount', 'Payment exceeds accrued wages in this warehouse.');
         $this->fail($d['kind'] === 'advance_recovery' && (bccomp($d['amount'], $balances['payable'], 2) > 0 || bccomp($d['amount'], $balances['advances'], 2) > 0), 'amount', 'Advance recovery exceeds outstanding wages or advances.');

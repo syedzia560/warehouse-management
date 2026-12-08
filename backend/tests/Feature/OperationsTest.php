@@ -566,4 +566,51 @@ class OperationsTest extends TestCase
         $this->postJson('/api/ops/trips/'.$trip.'/receive', ['idempotency_key' => $this->key(), 'date' => '2026-12-02', 'location_id' => $this->locA, 'items' => [['collection_item_id' => $item, 'received_pieces' => 100, 'accepted_pieces' => 100, 'received_kg' => '200', 'accepted_kg' => '200']]])->assertUnprocessable();
         $this->assertDatabaseCount('stock_movements', 0);
     }
+
+    public function test_strict_warehouse_roles_and_single_warehouse_isolation_are_enforced(): void
+    {
+        $managerRole = DB::table('roles')->where('name', 'Warehouse Manager')->value('id');
+        $operatorRole = DB::table('roles')->where('name', 'Warehouse Operator')->value('id');
+        $accountantRole = DB::table('roles')->where('name', 'Accountant')->value('id');
+
+        // Non-Super-Admin accounts cannot be granted all_warehouses or multiple warehouses.
+        $this->postJson('/api/users', ['name' => 'Bad all', 'email' => 'bad-all@example.test', 'password' => 'StrongPass1234', 'role_id' => $managerRole, 'all_warehouses' => true, 'warehouse_ids' => []])->assertUnprocessable();
+        $this->postJson('/api/users', ['name' => 'Bad multi', 'email' => 'bad-multi@example.test', 'password' => 'StrongPass1234', 'role_id' => $accountantRole, 'all_warehouses' => false, 'warehouse_ids' => [$this->a, $this->b]])->assertUnprocessable();
+
+        $empB = $this->create('employees', ['warehouse_id' => $this->b, 'name' => 'Warehouse B Driver', 'job_title' => 'Driver', 'starts_on' => '2026-12-01', 'payment_basis' => 'monthly', 'rate' => '1500.00']);
+        $managerId = $this->postJson('/api/users', ['name' => 'Manager A', 'email' => 'mgr-a@example.test', 'password' => 'StrongPass1234', 'role_id' => $managerRole, 'all_warehouses' => false, 'warehouse_ids' => [$this->a]])->assertCreated()->json('id');
+        $operatorId = $this->postJson('/api/users', ['name' => 'Operator B', 'email' => 'op-b@example.test', 'password' => 'StrongPass1234', 'role_id' => $operatorRole, 'all_warehouses' => false, 'warehouse_ids' => [$this->b]])->assertCreated()->json('id');
+
+        // Cross-warehouse employee assignments are rejected even by Super Admin.
+        $this->postJson('/api/ops/trips', ['idempotency_key' => $this->key(), 'warehouse_id' => $this->b, 'date' => '2026-12-01', 'driver_id' => $this->employee, 'vehicle_id' => $this->vehicle, 'allocation_basis' => 'pieces', 'pickups' => [['supplier_id' => $this->supplier, 'species_id' => $this->species, 'collected_pieces' => 5, 'collected_kg' => '10', 'purchase_basis' => 'free', 'rate' => '0']]])->assertUnprocessable();
+        $this->postJson('/api/ops/work', ['idempotency_key' => $this->key(), 'warehouse_id' => $this->b, 'date' => '2026-12-01', 'employee_id' => $this->employee, 'job_type' => 'Loading', 'basis' => 'day', 'quantity' => '1', 'rate' => '100.00'])->assertUnprocessable();
+        $this->postJson('/api/ops/attendance', ['idempotency_key' => $this->key(), 'warehouse_id' => $this->b, 'date' => '2026-12-01', 'employee_id' => $this->employee, 'hours' => '8'])->assertUnprocessable();
+        $this->postJson('/api/ops/employee-payments', ['idempotency_key' => $this->key(), 'warehouse_id' => $this->b, 'date' => '2026-12-01', 'employee_id' => $this->employee, 'kind' => 'advance', 'amount' => '50.00', 'funding_account_id' => $this->bank])->assertUnprocessable();
+
+        $tripA = $this->trip();
+        $tripB = $this->create('trips', ['warehouse_id' => $this->b, 'date' => '2026-12-01', 'driver_id' => $empB, 'vehicle_id' => $this->vehicle, 'allocation_basis' => 'pieces', 'pickups' => [['supplier_id' => $this->supplier, 'species_id' => $this->species, 'collected_pieces' => 10, 'collected_kg' => '20', 'purchase_basis' => 'free', 'rate' => '0']]]);
+
+        // Super Admin gets combined report & multi-warehouse dashboard queue.
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('can_view_combined', true);
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonCount(2, 'queue.trips_to_receive');
+        $this->getJson('/api/dashboard?warehouse_id='.$this->a)->assertOk()->assertJsonCount(1, 'queue.trips_to_receive');
+
+        // Warehouse Operator in Warehouse B: can log trips in B, blocked from approvals/HR/finance/Warehouse A.
+        $this->actingAs(User::find($operatorId));
+        $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('is_super_admin', false);
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonCount(1, 'queue.trips_to_receive')->assertJsonPath('queue.trips_to_receive.0.id', $tripB);
+        $this->getJson('/api/dashboard?warehouse_id='.$this->a)->assertForbidden();
+        $this->postJson('/api/ops/trips/'.$tripB.'/receive', ['idempotency_key' => $this->key(), 'date' => '2026-12-02', 'location_id' => $this->locB, 'items' => []])->assertForbidden();
+        $this->getJson('/api/ops/employees')->assertForbidden();
+        $this->getJson('/api/ops/report')->assertForbidden();
+
+        // Warehouse Manager in Warehouse A: can manage HR/attendance & approve receiving in A, blocked from B, finance, and combined reports.
+        $this->actingAs(User::find($managerId));
+        $this->getJson('/api/dashboard')->assertOk()->assertJsonCount(1, 'queue.trips_to_receive')->assertJsonPath('queue.trips_to_receive.0.id', $tripA);
+        $this->getJson('/api/ops/employees')->assertOk()->assertJsonPath('total', 1);
+        $this->postJson('/api/ops/attendance', ['idempotency_key' => $this->key(), 'warehouse_id' => $this->a, 'date' => '2026-12-02', 'employee_id' => $this->employee, 'hours' => '8'])->assertCreated();
+        $this->getJson('/api/ops/employees/'.$empB.'/statement')->assertForbidden();
+        $this->getJson('/api/ops/report')->assertForbidden();
+        $this->patchJson('/api/settings', ['name' => 'Nope', 'address' => 'Nope', 'vat_registered' => false, 'financial_year_month' => 1])->assertForbidden();
+    }
 }

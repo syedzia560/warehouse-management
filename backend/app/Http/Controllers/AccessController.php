@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class AccessController extends Controller
 {
@@ -31,6 +32,31 @@ class AccessController extends Controller
         return ['all_warehouses' => 'sometimes|boolean', 'warehouse_ids' => 'sometimes|array', 'warehouse_ids.*' => ['integer', 'distinct', Rule::exists('warehouses', 'id')->where('company_id', $company)]];
     }
 
+    private function roleIsSuperAdmin(int $roleId): bool
+    {
+        return DB::table('role_permissions')
+            ->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
+            ->where('role_permissions.role_id', $roleId)
+            ->where('permissions.name', 'company.manage')
+            ->exists();
+    }
+
+    private function enforceStrictWarehouseScope(array &$d): void
+    {
+        if ($this->roleIsSuperAdmin((int) $d['role_id'])) {
+            $d['all_warehouses'] = true;
+
+            return;
+        }
+        if (! empty($d['all_warehouses'])) {
+            throw ValidationException::withMessages(['all_warehouses' => 'Only Super Admin (Owner) accounts can access all warehouses.']);
+        }
+        if (count($d['warehouse_ids'] ?? []) > 1) {
+            throw ValidationException::withMessages(['warehouse_ids' => 'Non-Super Admin users must be assigned to a single warehouse.']);
+        }
+        $d['all_warehouses'] = false;
+    }
+
     private function assignWarehouses(User $user, array $d): void
     {
         if (array_key_exists('all_warehouses', $d)) {
@@ -49,6 +75,7 @@ class AccessController extends Controller
     {
         $company = $this->company($r);
         $d = $r->validate(['name' => 'required|string|max:255', 'email' => 'required|email|max:255|unique:users', 'password' => ['required', 'max:72', new PasswordBytes, Password::min(12)->mixedCase()->numbers()], 'role_id' => ['required', 'integer', $this->roleRule($company)], ...$this->warehouseRules($company)]);
+        $this->enforceStrictWarehouseScope($d);
         $id = DB::transaction(function () use ($company, $d) {
             $u = User::create([...collect($d)->except(['all_warehouses', 'warehouse_ids'])->all(), 'company_id' => $company, 'active' => true]);
             $this->assignWarehouses($u, $d);
@@ -65,6 +92,7 @@ class AccessController extends Controller
     {
         $company = $this->company($r);
         $d = $r->validate(['name' => 'required|string|max:255', 'email' => ['required', 'email', 'max:255', Rule::unique('users')->ignore($id)], 'role_id' => ['required', 'integer', $this->roleRule($company)], 'active' => 'required|boolean', ...$this->warehouseRules($company)]);
+        $this->enforceStrictWarehouseScope($d);
         DB::transaction(function () use ($r, $company, $id, $d) {
             DB::table('companies')->where('id', $company)->lockForUpdate()->first();
             $u = User::where('company_id', $company)->whereKey($id)->lockForUpdate()->firstOrFail();

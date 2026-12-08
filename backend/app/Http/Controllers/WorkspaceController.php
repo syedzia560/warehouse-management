@@ -182,14 +182,44 @@ class WorkspaceController extends Controller
         $r->validate(['q' => 'required|string|min:2|max:100']);
         $u = $r->user();
         abort_unless($u->company_id, 409);
+        $warehouseIds = $u->warehouseIds(true);
         $result = [];
-        foreach (['suppliers' => ['masters.view', 'suppliers', 'name'], 'customers' => ['masters.view', 'customers', 'name'], 'vehicles' => ['masters.view', 'vehicles', 'name'], 'locations' => ['masters.view', 'locations', 'name'], 'species' => ['masters.view', 'species', 'name'], 'accounts' => ['finance.view', 'accounts', 'name'], 'journal_entries' => ['finance.view', 'journals', 'description']] as $table => [$permission,$page,$field]) {
+        foreach ([
+            'suppliers' => ['masters.view', 'suppliers', 'name'],
+            'customers' => ['masters.view', 'customers', 'name'],
+            'vehicles' => ['masters.view', 'vehicles', 'name'],
+            'locations' => ['masters.view', 'locations', 'name'],
+            'species' => ['masters.view', 'species', 'name'],
+            'collection_trips' => ['operations.view', 'ops-trips', 'reference'],
+            'inventory_batches' => ['operations.view', 'ops-batches', 'reference'],
+            'processing_orders' => ['operations.view', 'ops-processing', 'reference'],
+            'containers' => ['operations.view', 'ops-containers', 'reference'],
+            'employees' => ['hr.view', 'ops-employees', 'name'],
+            'accounts' => ['finance.view', 'accounts', 'name'],
+            'journal_entries' => ['finance.view', 'journals', 'description'],
+        ] as $table => [$permission,$page,$field]) {
             if (! $u->canDo($permission)) {
                 continue;
             }
-            $rows = DB::table($table)->where('company_id', $u->company_id)->when($table === 'locations', fn ($q) => $q->whereIn('warehouse_id', $u->warehouseIds()))->when($table === 'journal_entries' && ! $u->all_warehouses && ! $u->canDo('company.manage'), fn ($q) => $q->whereIn('warehouse_id', $u->warehouseIds(true)))->whereLike($field, '%'.$r->input('q').'%')->limit(5)->get();
+            $rows = DB::table($table)
+                ->where('company_id', $u->company_id)
+                ->when($table === 'locations', fn ($q) => $q->whereIn('warehouse_id', $u->warehouseIds()))
+                ->when(in_array($table, ['collection_trips', 'inventory_batches', 'processing_orders', 'containers', 'employees'], true), fn ($q) => $q->whereIn('warehouse_id', $warehouseIds))
+                ->when($table === 'journal_entries' && ! $u->isSuperAdmin(), fn ($q) => $q->whereIn('warehouse_id', $warehouseIds))
+                ->where(function ($q) use ($table, $field, $r) {
+                    $term = '%'.$r->input('q').'%';
+                    $q->whereLike($field, $term);
+                    if ($table === 'containers') {
+                        $q->orWhereLike('container_number', $term);
+                    }
+                    if ($table === 'employees') {
+                        $q->orWhereLike('reference', $term);
+                    }
+                })
+                ->limit(5)
+                ->get();
             foreach ($rows as $row) {
-                $result[] = ['id' => $row->id, 'page' => $page, 'title' => $row->$field, 'reference' => $row->reference ?? $row->code ?? null];
+                $result[] = ['id' => $row->id, 'page' => $page, 'title' => $row->$field, 'reference' => $row->reference ?? $row->container_number ?? $row->code ?? null];
             }
         }
 
