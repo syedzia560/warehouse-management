@@ -140,6 +140,7 @@ Open **http://localhost:8080**. Database storage persists in a named volume; Pos
 
 ## Documentation
 
+- [Developer handoff and next steps](docs/HANDOFF.md)
 - [Architecture and ERD](docs/ARCHITECTURE.md)
 - [API reference](docs/API.md) and [OpenAPI](docs/openapi.json)
 - [User guide](docs/USER_GUIDE.md)
