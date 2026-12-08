@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "HIDES ERP API",
-    "version": "0.4.0",
-    "description": "Foundation, multi-warehouse operations and operating controls. Request contracts and limits are documented in OPERATIONS_API.md and RELEASE_0_4.md. PostgreSQL/browser verification remains pending."
+    "title": "HIDES ERP operating API",
+    "version": "0.5.0",
+    "description": "Laravel route inventory plus warehouse-scoped operating, bulk floor-work and preview/confirm import contracts. Permissions and state rules: API.md and OPERATIONS_API.md. Production acceptance remains separate from source/test discovery."
   },
   "servers": [
     {
@@ -17,9 +17,103 @@
         "in": "cookie",
         "name": "hides-erp-session"
       }
+    },
+    "schemas": {
+      "SystemRole": {
+        "type": "string",
+        "enum": [
+          "Owner",
+          "Accountant",
+          "Warehouse Manager",
+          "Warehouse Supervisor",
+          "Warehouse Operator",
+          "Driver"
+        ]
+      }
     }
   },
   "paths": {
+    "/batch-labels": {
+      "get": {
+        "summary": "ExportController \u2014 labels",
+        "responses": {
+          "200": {
+            "description": "Private printable label HTML",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+(,[0-9]+){0,49}$"
+            }
+          }
+        ]
+      }
+    },
+    "/batch-labels/{id}": {
+      "get": {
+        "summary": "Print a private batch QR label",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private printable label HTML",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
     "/bootstrap": {
       "get": {
         "summary": "Workspace context",
@@ -174,6 +268,303 @@
         "parameters": []
       }
     },
+    "/controls/earnings": {
+      "get": {
+        "summary": "Unassigned earnings for payroll",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/options": {
+      "get": {
+        "summary": "Unmatched purchase and supplier invoice choices",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/payroll/{id}/cancel": {
+      "post": {
+        "summary": "Cancel an unposted payroll draft",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/{resource}": {
+      "get": {
+        "summary": "List warehouse-scoped operating controls",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create count, invoice, settlement or payroll",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/controls/{resource}/{id}/approve": {
+      "post": {
+        "summary": "Approve stock controls or payroll",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/customer-adjustments/options": {
+      "get": {
+        "summary": "Delivered shipment and customer credit choices",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/customer-adjustments/{resource}": {
+      "get": {
+        "summary": "List customer returns or refunds",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Post inspected return or customer refund",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
     "/dashboard": {
       "get": {
         "summary": "Database-backed dashboard",
@@ -278,6 +669,94 @@
         "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
       }
     },
+    "/exports/report/{format}": {
+      "get": {
+        "summary": "Download filtered warehouse profit and reconciliation",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pdf",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/exports/{resource}/{id}/{format}": {
+      "get": {
+        "summary": "Download a scoped commercial record, stock list or payroll register",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pdf",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
     "/forgot-password": {
       "post": {
         "summary": "forgot",
@@ -342,6 +821,181 @@
             }
           }
         ]
+      }
+    },
+    "/imports/{id}/commit": {
+      "post": {
+        "summary": "ImportController \u2014 commit",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Super Admin (company.manage) only. See OPERATIONS_API.md for immutable preview, validation, expiry, fingerprint and confirmation rules."
+      }
+    },
+    "/imports/{resource}/preview": {
+      "post": {
+        "summary": "ImportController \u2014 preview",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "suppliers",
+                "vehicles",
+                "employees",
+                "opening-balances"
+              ]
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "date"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "CSV/XLSX, max 5 MB, 500 records; use downloaded headers"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "warehouse_id": {
+                    "type": "integer",
+                    "description": "Required for employees/opening-balances"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Super Admin (company.manage) only. See OPERATIONS_API.md for immutable preview, validation, expiry, fingerprint and confirmation rules."
+      }
+    },
+    "/imports/{resource}/template/{format}": {
+      "get": {
+        "summary": "ImportController \u2014 template",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "suppliers",
+                "vehicles",
+                "employees",
+                "opening-balances"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "description": "Super Admin (company.manage) only. See OPERATIONS_API.md for immutable preview, validation, expiry, fingerprint and confirmation rules."
       }
     },
     "/journals": {
@@ -474,6 +1128,52 @@
         ],
         "operationId": "post_journals_id_reverse",
         "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
+      }
+    },
+    "/labels/assets/{asset}": {
+      "get": {
+        "summary": "ExportController \u2014 labelAsset",
+        "responses": {
+          "200": {
+            "description": "Static same-origin label asset",
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "asset",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "labels.css",
+                "labels.js"
+              ]
+            }
+          }
+        ]
       }
     },
     "/login": {
@@ -716,24 +1416,6 @@
         },
         "parameters": [
           {
-            "name": "category",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "grade",
-                "condition",
-                "unit",
-                "payment_method",
-                "expense_category",
-                "country",
-                "port",
-                "shipping_term"
-              ]
-            }
-          },
-          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -747,6 +1429,14 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ]
@@ -821,32 +1511,6 @@
         },
         "parameters": [
           {
-            "name": "category",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "grade",
-                "condition",
-                "unit",
-                "payment_method",
-                "expense_category",
-                "country",
-                "port",
-                "shipping_term"
-              ]
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -860,6 +1524,22 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ]
@@ -936,21 +1616,27 @@
         },
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
             "name": "category",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "grade",
-                "condition",
-                "unit",
-                "payment_method",
-                "expense_category",
-                "country",
-                "port",
-                "shipping_term"
-              ]
+              "type": "string"
             }
           },
           {
@@ -967,22 +1653,6 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 200
             }
           }
         ]
@@ -1171,6 +1841,97 @@
         "description": "Implemented Phase 1 endpoint. See API.md for permission and validation details."
       }
     },
+    "/ops/attendance/bulk": {
+      "post": {
+        "summary": "OperationsController \u2014 bulkAttendance",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idempotency_key",
+                  "warehouse_id",
+                  "date",
+                  "entries"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "warehouse_id": {
+                    "type": "integer"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "entries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "employee_id",
+                        "hours"
+                      ],
+                      "properties": {
+                        "employee_id": {
+                          "type": "integer"
+                        },
+                        "hours": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 24
+                        },
+                        "notes": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 1000
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "hr.manage; every active employee must belong to this warehouse; atomic, UUID-idempotent submission."
+      }
+    },
     "/ops/employees/{id}/statement": {
       "get": {
         "summary": "statement",
@@ -1330,6 +2091,126 @@
         ]
       }
     },
+    "/ops/work/bulk": {
+      "post": {
+        "summary": "OperationsController \u2014 bulkWork",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "201": {
+            "description": "Created when applicable"
+          },
+          "403": {
+            "description": "Permission/warehouse denied"
+          },
+          "422": {
+            "description": "Validation or state failure"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idempotency_key",
+                  "warehouse_id",
+                  "date",
+                  "entries",
+                  "job_type",
+                  "basis"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "warehouse_id": {
+                    "type": "integer"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "job_type": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "monthly",
+                      "day",
+                      "hour",
+                      "piece",
+                      "kg",
+                      "job"
+                    ]
+                  },
+                  "trip_id": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "processing_id": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "container_id": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "entries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "employee_id",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "employee_id": {
+                          "type": "integer"
+                        },
+                        "quantity": {
+                          "type": "number",
+                          "exclusiveMinimum": true,
+                          "minimum": 0
+                        },
+                        "rate": {
+                          "type": "string",
+                          "pattern": "^(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?$",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "hr.manage; every active employee must belong to this warehouse; atomic, UUID-idempotent submission."
+      }
+    },
     "/ops/{resource}": {
       "get": {
         "summary": "index",
@@ -1375,28 +2256,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "warehouses",
-                "employees",
-                "employee-rates",
-                "trips",
-                "materials",
-                "material-lots",
-                "material-issues",
-                "processing",
-                "batches",
-                "containers",
-                "sales",
-                "bills",
-                "costs",
-                "work",
-                "employee-payments",
-                "attendance",
-                "leave",
-                "transfers",
-                "customer-receipts"
-              ]
+              "type": "string"
             }
           }
         ]
@@ -1456,28 +2316,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "warehouses",
-                "employees",
-                "employee-rates",
-                "trips",
-                "materials",
-                "material-lots",
-                "material-issues",
-                "processing",
-                "batches",
-                "containers",
-                "sales",
-                "bills",
-                "costs",
-                "work",
-                "employee-payments",
-                "attendance",
-                "leave",
-                "transfers",
-                "customer-receipts"
-              ]
+              "type": "string"
             }
           },
           {
@@ -1536,28 +2375,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "warehouses",
-                "employees",
-                "employee-rates",
-                "trips",
-                "materials",
-                "material-lots",
-                "material-issues",
-                "processing",
-                "batches",
-                "containers",
-                "sales",
-                "bills",
-                "costs",
-                "work",
-                "employee-payments",
-                "attendance",
-                "leave",
-                "transfers",
-                "customer-receipts"
-              ]
+              "type": "string"
             }
           },
           {
@@ -1625,28 +2443,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "warehouses",
-                "employees",
-                "employee-rates",
-                "trips",
-                "materials",
-                "material-lots",
-                "material-issues",
-                "processing",
-                "batches",
-                "containers",
-                "sales",
-                "bills",
-                "costs",
-                "work",
-                "employee-payments",
-                "attendance",
-                "leave",
-                "transfers",
-                "customer-receipts"
-              ]
+              "type": "string"
             }
           },
           {
@@ -1724,28 +2521,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "warehouses",
-                "employees",
-                "employee-rates",
-                "trips",
-                "materials",
-                "material-lots",
-                "material-issues",
-                "processing",
-                "batches",
-                "containers",
-                "sales",
-                "bills",
-                "costs",
-                "work",
-                "employee-payments",
-                "attendance",
-                "leave",
-                "transfers",
-                "customer-receipts"
-              ]
+              "type": "string"
             }
           },
           {
@@ -1761,16 +2537,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "enum": [
-                "receive",
-                "issue",
-                "complete",
-                "dispatch",
-                "deliver",
-                "receipt",
-                "close"
-              ]
+              "type": "string"
             }
           },
           {
@@ -1885,14 +2652,6 @@
         },
         "parameters": [
           {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -1906,6 +2665,14 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1961,22 +2728,6 @@
         },
         "parameters": [
           {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -1990,6 +2741,22 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2047,6 +2814,22 @@
         },
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
             "name": "resource",
             "in": "path",
             "required": true,
@@ -2068,22 +2851,6 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 200
             }
           }
         ],
@@ -3367,6 +4134,188 @@
         ]
       }
     },
+    "/shipment-documents/{id}/download": {
+      "get": {
+        "summary": "Download private shipment evidence",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipment-documents/{id}/verify": {
+      "post": {
+        "summary": "Verify or revoke shipment evidence",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipments/{id}/documents": {
+      "get": {
+        "summary": "List private evidence and checklist",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Upload private shipment evidence",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
+    "/shipments/{id}/requirements": {
+      "post": {
+        "summary": "Set required or optional document type",
+        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; create operations may return 201"
+          },
+          "403": {
+            "description": "Permission or warehouse access denied"
+          },
+          "422": {
+            "description": "Validation or operating-state error"
+          }
+        }
+      }
+    },
     "/users": {
       "post": {
         "summary": "Create workspace user",
@@ -3587,597 +4536,6 @@
             }
           }
         ]
-      }
-    },
-    "/controls/options": {
-      "get": {
-        "summary": "Unmatched purchase and supplier invoice choices",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/controls/earnings": {
-      "get": {
-        "summary": "Unassigned earnings for payroll",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/controls/{resource}": {
-      "get": {
-        "summary": "List warehouse-scoped operating controls",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      },
-      "post": {
-        "summary": "Create count, invoice, settlement or payroll",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/controls/{resource}/{id}/approve": {
-      "post": {
-        "summary": "Approve stock controls or payroll",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/controls/payroll/{id}/cancel": {
-      "post": {
-        "summary": "Cancel an unposted payroll draft",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/customer-adjustments/options": {
-      "get": {
-        "summary": "Delivered shipment and customer credit choices",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/customer-adjustments/{resource}": {
-      "get": {
-        "summary": "List customer returns or refunds",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      },
-      "post": {
-        "summary": "Post inspected return or customer refund",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/shipments/{id}/documents": {
-      "get": {
-        "summary": "List private evidence and checklist",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      },
-      "post": {
-        "summary": "Upload private shipment evidence",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/shipments/{id}/requirements": {
-      "post": {
-        "summary": "Set required or optional document type",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/shipment-documents/{id}/verify": {
-      "post": {
-        "summary": "Verify or revoke shipment evidence",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "X-CSRF-TOKEN",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/shipment-documents/{id}/download": {
-      "get": {
-        "summary": "Download private shipment evidence",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/exports/{resource}/{id}/{format}": {
-      "get": {
-        "summary": "Download a scoped commercial record, stock list or payroll register",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "format",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/exports/report/{format}": {
-      "get": {
-        "summary": "Download filtered warehouse profit and reconciliation",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "format",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
-      }
-    },
-    "/batch-labels/{id}": {
-      "get": {
-        "summary": "Print a private batch QR label",
-        "description": "See OPERATIONS_API.md for request fields, permissions and state rules.",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; create operations may return 201"
-          },
-          "403": {
-            "description": "Permission or warehouse access denied"
-          },
-          "422": {
-            "description": "Validation or operating-state error"
-          }
-        }
       }
     }
   }

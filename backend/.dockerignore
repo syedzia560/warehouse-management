@@ -1,5 +1,9 @@
 vendor
 node_modules
 .env
-storage/logs/*
-.phpunit.cache
+.env.*
+!.env.example
+storage/**
+bootstrap/cache/*.php
+.phpunit*
+test-results

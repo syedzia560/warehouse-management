@@ -41,7 +41,7 @@ Create shapes:
 
 Amounts/rates are fixed decimal strings (amounts up to two decimal places; FX up to eight); measured quantities use up to three decimal places. Piece counts are integers. Inputs are normalized before the idempotency hash. Duplicate UUID/action/payload returns the existing result; reusing a key with changed data is rejected. No successful partial mutation persists after a validation/period/stock error.
 
-Warehouse assignment is configured through existing `/users` create/update using `all_warehouses` and `warehouse_ids`. Owners/company administrators always retain all warehouses. Source-driven financial postings cannot be reversed using the generic manual journal endpoint. Use release 0.4 source controls for counts, losses, returns and refunds. Arbitrary edits/reversals of posted operations remain blocked.
+Warehouse assignment is configured through existing `/users` create/update using `warehouse_ids`. Non-Super-Admins may have at most one assignment and cannot set all_warehouses=true. Only a role with company.manage is Super Admin and can access multiple/all warehouses or combined reports. Source-driven financial postings cannot be reversed using the generic manual journal endpoint. Use release 0.4 source controls for counts, losses, returns and refunds. Arbitrary edits/reversals of posted operations remain blocked.
 
 
 ## Release 0.4 controls
@@ -64,3 +64,21 @@ All monetary inputs are decimal strings. Financial mutations use UUID idempotenc
 - `GET /batch-labels/{id}`: private printable batch label with local QR payload `HIDES:BATCH:{id}`. Server access is rechecked when a scanned ID is opened.
 
 PostgreSQL-only triggers protect approved control records and posted payroll/settlements. Their execution remains a release gate, not a claim inferred from SQLite tests.
+
+
+## Release 0.5 and Tier 1–3 contracts
+
+The six seeded roles are Owner, Accountant, Warehouse Manager, Warehouse Supervisor, Warehouse Operator and Driver. Super Admin scope is defined by company.manage, not the legacy all_warehouses flag. User, employee/driver, stock, journal and report requests enforce server-side warehouse assignments; global reference directories remain company scoped. Non-Super-Admins receive no combined company profit figure.
+
+| Method | Route | Contract |
+|---|---|---|
+| POST | `/ops/attendance/bulk` | hr.manage; idempotency_key, warehouse_id, date, entries[{employee_id,hours,notes?}]; 1–200 distinct active employees in that warehouse; returns count/ids |
+| POST | `/ops/work/bulk` | hr.manage; idempotency_key, warehouse_id, date, job_type, basis, optional trip_id/processing_id/container_id, entries[{employee_id,quantity,rate?}]; 1–200 employees; all wage postings atomic |
+| GET | `/batch-labels?ids=1,2` | operations.view; 1–50 unique batches, each checked for warehouse access; printable HTML |
+| GET | `/batch-labels/{id}` | operations.view; one scoped batch label; sheet/thermal layout |
+| GET | `/labels/assets/{asset}` | static labels.css or labels.js; no business data; supports strict production CSP |
+| GET | `/imports/{resource}/template/{format}` | Super Admin; resources suppliers/vehicles/employees/opening-balances; CSV or XLSX |
+| POST | `/imports/{resource}/preview` | Super Admin multipart file/date, warehouse_id required for employees/opening-balances; returns UUID id, headers, rows, errors and can_commit; creates only a preview |
+| POST | `/imports/{id}/commit` | Super Admin, same preview creator/company; UUID preview id; one-hour expiry before first commit; returns count/ids; identical confirmed replay is safe |
+
+Import previews are revalidated at commit, including existing records. A committed normalized file/date/warehouse cannot be posted a second time through a different preview. XLSX formulas, XML entities, oversized expanded archives and unexpected headers are rejected. Opening journals must balance and cannot bypass inventory/receivable/payable/payroll subledgers. Importing does not create user passwords or logins.

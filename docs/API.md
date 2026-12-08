@@ -1,4 +1,4 @@
-# Foundation API
+# HIDES ERP API
 
 Base: `/api`. Same-origin JSON requests, `Accept: application/json`. Session cookie authentication. First call `GET /session` and send the returned `csrf_token` as `X-CSRF-TOKEN` on every POST/PATCH. Login regenerates session and returns a fresh token; logout invalidates it. Browser cookies are sent automatically for same-origin requests. Never persist passwords/tokens in localStorage.
 
@@ -26,7 +26,7 @@ Validation failures return 422 with `errors`; unauthorized 401; missing permissi
 
 Master resource allowlist: suppliers, customers, vehicles, species, locations, accounts. Read-only resources: journal_entries (includes lines and reversal status), audit_logs, users, financial_periods. Each uses its appropriate permission. No arbitrary table access is possible.
 
-Posting input shared fields: `date` (YYYY-MM-DD), `description`, `idempotency_key` (UUID). Monetary fields are nonnegative fixed decimal strings, max 13 integral digits and two decimals. Capital/expense amounts must be positive. Currency is AED in this release; foreign amounts are not accepted by a conversion workflow.
+Posting input shared fields: `date` (YYYY-MM-DD), `description`, `idempotency_key` (UUID). Monetary fields are nonnegative fixed decimal strings, max 13 integral digits and two decimals. Capital/expense amounts must be positive. General capital/manual journal inputs are AED. Confirmed sales, receipts and customer refunds support configured currencies with snapshotted FX through the operating endpoints.
 
 Capital example (replace account IDs with your bootstrap options; this is an API example, not seeded data):
 
@@ -68,3 +68,12 @@ Manual journal adds `lines:[{account_id, debit, credit}, ...]`. At least two lin
 A password login now returns `requires_mfa:true` and `user:null` when a challenge is needed. Submit `/login/mfa` within five minutes; business endpoints remain unauthenticated until successful verification. A privileged account without MFA receives a minimal `/bootstrap` context with `mfa_setup_required:true`; business endpoints return 423 until enrollment completes. Expired/revoked sessions return 401. Tokens, secrets and recovery hashes are never included in regular user serialization. Recovery/enrollment plaintext is returned only at its explicit one-time operation.
 
 Master categories: grade, condition, unit, payment_method, expense_category, country, port, shipping_term. Search is case-insensitive across supported databases. `masters.manage` implies separate create/edit grants. Trial balance CSV additionally requires `finance.export`. Settings rates are reference data; journal posting still accepts AED only.
+
+
+## Current warehouse and operating extensions
+
+Only Super Admin (`company.manage`) can access all warehouses and combined reports. The seeded roles are Owner, Accountant, Warehouse Manager, Warehouse Supervisor, Warehouse Operator and Driver. Non-Super-Admins have at most one assigned warehouse; the legacy all_warehouses flag does not bypass enforcement. Employee profiles and login accounts are independent, with scoped linking.
+
+Bulk attendance/work, batch label sheets, imports and operational state rules are documented in [OPERATIONS_API.md](OPERATIONS_API.md). `docs/openapi.json` includes every current API route from Laravel's route inventory, with detailed schemas for the bulk/import additions. Source-only contracts for deferred enterprise modules are not advertised as delivered endpoints.
+
+The recorded handoff baseline and current verification evidence are separate in DEVELOPMENT_PLAN.md. A historical passing PostgreSQL run is not a claim that new imports/camera workflows have completed all release gates.

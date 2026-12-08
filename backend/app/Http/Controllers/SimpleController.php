@@ -1,0 +1,323 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\Audit;
+use App\Services\Decimal;
+use App\Services\Numbering;
+use App\Services\Operations;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class SimpleController extends Controller
+{
+    private function ops(Request $r, string $permission): Operations
+    {
+        abort_unless($r->user()->company_id && $r->user()->canDo($permission), 403);
+
+        return new Operations($r->user());
+    }
+
+    private function warehouses(Request $r): array
+    {
+        $r->validate(['warehouse_id' => 'nullable|integer']);
+        $ids = $r->user()->warehouseIds(true);
+        if ($r->filled('warehouse_id')) {
+            abort_unless(in_array($r->integer('warehouse_id'), $ids), 403);
+
+            return [$r->integer('warehouse_id')];
+        }
+
+        return $ids;
+    }
+
+    private function money(bool $positive = false): array
+    {
+        return ['required', 'string', 'regex:/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/', 'numeric', $positive ? 'gt:0' : 'min:0'];
+    }
+
+    private function common(): array
+    {
+        return ['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'warehouse_id' => 'required|integer'];
+    }
+
+    public function stock(Request $r)
+    {
+        $this->ops($r, 'operations.view');
+        $ids = $this->warehouses($r);
+        $company = $r->user()->company_id;
+        $finance = $r->user()->canDo('finance.view');
+        $material = DB::table('material_lots as l')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('material_movements as m', 'm.lot_id', '=', 'l.id')->where('l.company_id', $company)->whereIn('l.warehouse_id', $ids)->selectRaw('i.id as item_id,i.name,i.unit,l.warehouse_id,w.name as warehouse,ROUND(COALESCE(SUM(m.quantity),0),3) as available,ROUND(COALESCE(SUM(m.value_aed),0),2) as value_aed,COALESCE(SUM(CASE WHEN m.quantity>0 THEN m.quantity ELSE 0 END),0) as received')->groupBy('i.id', 'i.name', 'i.unit', 'l.warehouse_id', 'w.name')->get();
+        $delivered = DB::table('simple_delivery_lines as x')->join('simple_deliveries as d', 'd.id', '=', 'x.delivery_id')->join('material_lots as l', 'l.id', '=', 'x.lot_id')->where('d.company_id', $company)->whereIn('d.warehouse_id', $ids)->selectRaw('l.material_id,d.warehouse_id,SUM(x.quantity) as quantity')->groupBy('l.material_id', 'd.warehouse_id')->get()->keyBy(fn ($x) => $x->warehouse_id.':'.$x->material_id);
+        $rows = [];
+        foreach ($material as $m) {
+            $row = ['key' => 'material:'.$m->item_id, 'item_id' => $m->item_id, 'warehouse_id' => $m->warehouse_id, 'warehouse' => $m->warehouse, 'name' => $m->name, 'unit' => $m->unit, 'received' => bcadd((string) $m->received, '0', 3), 'available' => bcadd((string) $m->available, '0', 3), 'delivered' => bcadd((string) ($delivered->get($m->warehouse_id.':'.$m->item_id)?->quantity ?? 0), '0', 3)];
+            if ($finance) {
+                $row['value_aed'] = Decimal::money((string) $m->value_aed);
+            }$rows[] = $row;
+        }
+        $batches = DB::table('inventory_batches as b')->join('species as s', 's.id', '=', 'b.species_id')->join('warehouses as w', 'w.id', '=', 'b.warehouse_id')->where('b.company_id', $company)->whereIn('b.warehouse_id', $ids)->select('b.*', 's.name as species', 'w.name as warehouse')->get();
+        foreach ($batches as $b) {
+            $balance = Operations::balance($b->id);
+            $reserved = DB::table('stock_reservations')->where('batch_id', $b->id)->where('active', true)->sum('pieces');
+            $oldDelivered = DB::table('stock_reservations as r')->join('containers as c', 'c.id', '=', 'r.container_id')->where('r.batch_id', $b->id)->whereIn('c.status', ['dispatched', 'delivered', 'closed'])->sum('r.pieces');
+            $newDelivered = DB::table('simple_delivery_lines')->where('batch_id', $b->id)->sum('quantity');
+            $row = ['key' => 'batch:'.$b->id, 'warehouse_id' => $b->warehouse_id, 'warehouse' => $b->warehouse, 'name' => $b->species.($b->grade ? ' / '.$b->grade : '').' · '.$b->reference, 'unit' => 'piece', 'received' => (string) DB::table('stock_movements')->where('batch_id', $b->id)->where('pieces', '>', 0)->sum('pieces'), 'available' => (string) ((int) $balance->pieces - (int) $reserved), 'on_hand' => (string) $balance->pieces, 'weight_kg' => (string) $balance->weight_kg, 'delivered' => bcadd((string) $oldDelivered, (string) $newDelivered, 3), 'reserved' => (int) $reserved];
+            if ($finance) {
+                $row['value_aed'] = Decimal::money((string) $balance->value_aed);
+            }$rows[] = $row;
+        }
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function summary(Request $r)
+    {
+        $this->ops($r, 'dashboard.view');
+        $ids = $this->warehouses($r);
+        $result = ['stock' => [], 'finance' => null, 'salary_paid' => null, 'salary_due' => null];
+        if ($r->user()->canDo('operations.view')) {
+            $rows = $this->stock($r)->getData(true)['data'];
+            $units = [];
+            foreach ($rows as $row) {
+                $unit = $row['unit'];
+                $units[$unit] ??= ['unit' => $unit, 'available' => '0.000', 'delivered' => '0.000'];
+                foreach (['available', 'delivered'] as $key) {
+                    $units[$unit][$key] = bcadd($units[$unit][$key], (string) $row[$key], 3);
+                }
+            }$result['stock'] = array_values($units);
+        }
+        if ($r->user()->canDo('finance.view')) {
+            $report = (new OperationsController)->report($r)->getData(true);
+            $f = $report['totals'];
+            if ($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id')) {
+                foreach ($report['unallocated_company_activity'] as $entry) {
+                    if ($entry['type'] === 'revenue') {
+                        $f['revenue'] = bcsub($f['revenue'], (string) $entry['balance'], 2);
+                    } elseif ($entry['type'] === 'cogs') {
+                        $f['cogs'] = bcadd($f['cogs'], (string) $entry['balance'], 2);
+                    } else {
+                        $f['expenses'] = bcadd($f['expenses'], (string) $entry['balance'], 2);
+                    }
+                }
+            }
+            $result['finance'] = ['income' => $f['revenue'], 'stock_cost' => $f['cogs'], 'expenses' => $f['expenses'], 'profit' => $report['combined_net_profit'] ?? $f['net_profit']];
+        }
+        if ($r->user()->canDo('hr.view')) {
+            $salary = $this->salaries($r)->getData(true)['data'];
+            $result['salary_paid'] = Decimal::sum(array_column($salary, 'paid'));
+            $result['salary_due'] = Decimal::sum(array_column($salary, 'payable'));
+        }
+
+        return response()->json($result);
+    }
+
+    public function receive(Request $r)
+    {
+        $ops = $this->ops($r, 'operations.manage');
+        $d = $r->validate([...$this->common(), 'name' => 'required|string|max:255', 'unit' => 'required|in:piece,kg,bag,litre', 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'total_cost' => $this->money(), 'funding_account_id' => 'nullable|integer']);
+        $d['warehouse_id'] = (int) $d['warehouse_id'];
+
+        return response()->json($ops->execute('simple:receive', $d, function () use ($ops, $d, $r) {
+            $ops->warehouse($d['warehouse_id']);
+            $item = DB::table('material_items')->where('company_id', $r->user()->company_id)->where('name', $d['name'])->first();
+            $ops->fail($item && ($item->unit !== $d['unit'] || ! $item->active), 'unit', 'Use the existing item’s unit, or choose a different item name.');
+            $ops->fail($d['unit'] === 'piece' && bccomp((string) $d['quantity'], bcadd((string) $d['quantity'], '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
+            $itemId = $item?->id ?? $ops->insert('material_items', ['name' => $d['name'], 'unit' => $d['unit'], 'kind' => 'other', 'reorder_level' => '0', 'active' => true]);
+            $funding = $d['funding_account_id'] ?? null;
+            if ($funding) {
+                abort_unless($r->user()->canDo('finance.post'), 403);
+            }
+            $j = $ops->journal('simple_stock_in', $d['date'], 'Stock received: '.$d['name'], $d['warehouse_id'], $ops->pair($ops->account('materials'), $ops->funding($funding), (string) $d['total_cost']));
+            $id = $ops->insert('material_lots', ['warehouse_id' => $d['warehouse_id'], 'material_id' => $itemId, 'reference' => Numbering::next($r->user()->company_id, 'STK'), 'date' => $d['date'], 'journal_entry_id' => $j]);
+            DB::table('material_movements')->insert(['company_id' => $r->user()->company_id, 'lot_id' => $id, 'quantity' => $d['quantity'], 'value_aed' => $d['total_cost'], 'reason' => 'purchase', 'created_by' => $r->user()->id, 'created_at' => now()]);
+            Audit::record('stock_received', 'material_lots', $id);
+
+            return ['id' => $id];
+        }), 201);
+    }
+
+    public function deliver(Request $r)
+    {
+        $ops = $this->ops($r, 'operations.manage');
+        $d = $r->validate([...$this->common(), 'stock_key' => ['required', 'string', 'regex:/^(material|batch):[1-9][0-9]*$/'], 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'weight_kg' => 'nullable|numeric|gt:0|max:99999999|decimal:0,3', 'destination' => 'required|string|max:255', 'notes' => 'nullable|string|max:2000', 'sale_amount' => $this->money(), 'paid' => 'required|boolean', 'funding_account_id' => 'nullable|integer']);
+        $d['warehouse_id'] = (int) $d['warehouse_id'];
+
+        return response()->json($ops->execute('simple:deliver', $d, function () use ($ops, $d, $r) {
+            $w = $d['warehouse_id'];
+            $ops->warehouse($w);
+            [$kind,$source] = explode(':', $d['stock_key']);
+            $lines = [];
+            $cost = '0.00';
+            if ($kind === 'batch') {
+                $b = $ops->row('inventory_batches', (int) $source);
+                $ops->fail($d['date'] < substr($b->received_at, 0, 10), 'date', 'Delivery cannot precede receiving.');
+                $ops->fail($b->warehouse_id !== $w, 'stock_key', 'Select stock from this warehouse.');
+                $ops->fail(bccomp((string) $d['quantity'], bcadd((string) $d['quantity'], '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
+                $ops->fail(empty($d['weight_kg']), 'weight_kg', 'Confirm the delivered weight for this existing batch.');
+                $cost = $ops->take($b->id, (int) $d['quantity'], (string) $d['weight_kg'], 'simple_delivery', 'delivery');
+                $account = $ops->account($b->status === 'raw' ? 'raw_inventory' : 'finished_inventory');
+                $lines[] = ['batch_id' => $b->id, 'quantity' => $d['quantity'], 'weight_kg' => $d['weight_kg'], 'cost' => $cost];
+            } else {
+                $item = $ops->row('material_items', (int) $source);
+                $remaining = bcadd((string) $d['quantity'], '0', 3);
+                $ops->fail($item->unit === 'piece' && bccomp($remaining, bcadd($remaining, '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
+                $lots = DB::table('material_lots')->where('company_id', $r->user()->company_id)->where('warehouse_id', $w)->where('material_id', $item->id)->orderBy('date')->orderBy('id')->get();
+                foreach ($lots as $lot) {
+                    if (bccomp($remaining, '0', 3) <= 0) {
+                        break;
+                    }$balance = Operations::materialBalance($lot->id);
+                    if (bccomp((string) $balance->quantity, '0', 3) <= 0) {
+                        continue;
+                    }
+                    $ops->fail($d['date'] < $lot->date, 'date', 'Delivery cannot precede receiving.');
+                    $qty = bccomp($remaining, (string) $balance->quantity, 3) >= 0 ? (string) $balance->quantity : $remaining;
+                    $value = bccomp($qty, (string) $balance->quantity, 3) === 0 ? (string) $balance->value_aed : Decimal::ratio((string) $balance->value_aed, $qty, $balance->quantity);
+                    DB::table('material_movements')->insert(['company_id' => $r->user()->company_id, 'lot_id' => $lot->id, 'quantity' => bcsub('0', $qty, 3), 'value_aed' => bcsub('0', $value, 2), 'reason' => 'simple_delivery', 'created_by' => $r->user()->id, 'created_at' => now()]);
+                    $lines[] = ['lot_id' => $lot->id, 'quantity' => $qty, 'cost' => $value];
+                    $cost = bcadd($cost, $value, 2);
+                    $remaining = bcsub($remaining, $qty, 3);
+                }
+                $ops->fail(bccomp($remaining, '0', 3) > 0, 'quantity', 'Not enough stock available.');
+                $account = $ops->account('materials');
+            }
+            $id = $ops->insert('simple_deliveries', ['warehouse_id' => $w, 'reference' => Numbering::next($r->user()->company_id, 'DEL'), 'date' => $d['date'], 'destination' => $d['destination'], 'notes' => $d['notes'] ?? null, 'sale_amount' => $d['sale_amount'], 'stock_cost' => $cost, 'created_by' => $r->user()->id]);
+            foreach ($lines as $line) {
+                DB::table('simple_delivery_lines')->insert(['delivery_id' => $id, ...$line]);
+            }
+            $ops->journal('simple_delivery_stock', $d['date'], 'Stock delivered #'.$id, $w, $ops->pair($ops->account('cogs'), $account, $cost));
+            if (bccomp($d['sale_amount'], '0', 2) > 0) {
+                abort_unless($r->user()->canDo('finance.post'), 403);
+                $ops->journal('simple_delivery_sale', $d['date'], 'Sale on delivery #'.$id, $w, $ops->pair($ops->account('receivable'), $ops->account('sales'), $d['sale_amount']));
+                if ($d['paid']) {
+                    $this->receipt($ops, $r, $id, ['date' => $d['date'], 'amount' => $d['sale_amount'], 'funding_account_id' => $d['funding_account_id'] ?? null]);
+                }
+            }
+            Audit::record('delivered', 'simple_deliveries', $id);
+
+            return ['id' => $id];
+        }), 201);
+    }
+
+    private function receipt(Operations $ops, Request $r, int $id, array $d): int
+    {
+        $delivery = $ops->row('simple_deliveries', $id);
+        $ops->warehouse($delivery->warehouse_id);
+        $paid = (string) DB::table('simple_delivery_receipts')->where('delivery_id', $id)->sum('amount');
+        $ops->fail($d['date'] < $delivery->date, 'date', 'Payment cannot precede delivery.');
+        $ops->fail(bccomp(bcadd($paid, $d['amount'], 2), (string) $delivery->sale_amount, 2) > 0, 'amount', 'Payment exceeds the amount due.');
+        $ops->fail(empty($d['funding_account_id']), 'funding_account_id', 'Select cash or bank.');
+        $j = $ops->journal('simple_delivery_payment', $d['date'], 'Payment for delivery '.$delivery->reference, $delivery->warehouse_id, $ops->pair($ops->funding((int) $d['funding_account_id']), $ops->account('receivable'), $d['amount']));
+        $payment = $ops->insert('simple_delivery_receipts', ['warehouse_id' => $delivery->warehouse_id, 'delivery_id' => $id, 'date' => $d['date'], 'amount' => $d['amount'], 'funding_account_id' => $d['funding_account_id'], 'journal_entry_id' => $j]);
+        Audit::record('delivery_payment', 'simple_delivery_receipts', $payment);
+
+        return $payment;
+    }
+
+    public function payment(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'amount' => $this->money(true), 'funding_account_id' => 'required|integer']);
+
+        return response()->json($ops->execute('simple:payment:'.$id, $d, fn () => ['id' => $this->receipt($ops, $r, $id, $d)]), 201);
+    }
+
+    public function deliveries(Request $r)
+    {
+        $this->ops($r, 'operations.view');
+        $ids = $this->warehouses($r);
+        $finance = $r->user()->canDo('finance.view');
+        $rows = [];
+        foreach (DB::table('simple_deliveries as d')->join('warehouses as w', 'w.id', '=', 'd.warehouse_id')->where('d.company_id', $r->user()->company_id)->whereIn('d.warehouse_id', $ids)->select('d.*', 'w.name as warehouse')->orderByDesc('d.id')->get() as $d) {
+            $lines = DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('x.delivery_id', $d->id)->select('x.*', 'i.name', 'i.unit', 'b.reference as batch')->get();
+            $d->items = $lines->map(fn ($l) => ['name' => $l->name ?? $l->batch, 'quantity' => (string) $l->quantity, 'unit' => $l->unit ?? 'piece']);
+            $d->source = 'simple';
+            $d->amount_due = bcsub((string) $d->sale_amount, (string) DB::table('simple_delivery_receipts')->where('delivery_id', $d->id)->sum('amount'), 2);
+            if (! $finance) {
+                unset($d->sale_amount,$d->stock_cost,$d->amount_due);
+            }$rows[] = $d;
+        }
+        foreach (DB::table('containers as c')->join('confirmed_sales as s', 's.id', '=', 'c.sale_id')->join('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->whereIn('c.status', ['dispatched', 'delivered', 'closed'])->select('c.id', 'c.reference', 'c.warehouse_id', 'c.dispatched_on as date', 'w.name as warehouse', 's.destination', 'c.revenue as sale_amount', 's.currency')->get() as $c) {
+            $c->source = 'existing';
+            $c->items = DB::table('stock_reservations as x')->join('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('container_id', $c->id)->select('b.reference as name', 'x.pieces as quantity')->get()->map(fn ($l) => ['name' => $l->name, 'quantity' => (string) $l->quantity, 'unit' => 'piece']);
+            if (! $finance) {
+                unset($c->sale_amount);
+            }$rows[] = $c;
+        }
+        usort($rows, fn ($a, $b) => strcmp($b->date, $a->date));
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function expenses(Request $r)
+    {
+        $this->ops($r, 'finance.view');
+        $ids = $this->warehouses($r);
+        $rows = DB::table('operation_costs as c')->leftJoin('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->select('c.id', 'c.reference', 'c.date', 'c.description', 'c.category', 'c.amount', 'w.name as warehouse')->get()->all();
+        foreach (DB::table('expenses as e')->join('journal_entries as j', 'j.id', '=', 'e.journal_entry_id')->leftJoin('warehouses as w', 'w.id', '=', 'j.warehouse_id')->where('e.company_id', $r->user()->company_id)->where(fn ($q) => $q->whereIn('j.warehouse_id', $ids)->when($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id'), fn ($q) => $q->orWhereNull('j.warehouse_id')))->select('e.id', 'j.date', 'e.description', 'e.amount', 'w.name as warehouse')->get() as $e) {
+            $e->reference = 'EXP-'.$e->id;
+            $e->category = 'General';
+            $rows[] = $e;
+        }usort($rows, fn ($a, $b) => strcmp($b->date, $a->date));
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function expense(Request $r)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $d = $r->validate([...$this->common(), 'category' => 'required|string|max:100', 'description' => 'required|string|max:255', 'amount' => $this->money(true), 'funding_account_id' => 'nullable|integer']);
+        $d['warehouse_id'] = (int) $d['warehouse_id'];
+
+        return response()->json($ops->execute('simple:expense', $d, fn () => $ops->cost($d)), 201);
+    }
+
+    public function salaries(Request $r)
+    {
+        $ops = $this->ops($r, 'hr.view');
+        $rows = [];
+        foreach (DB::table('employees as e')->join('warehouses as w', 'w.id', '=', 'e.warehouse_id')->where('e.company_id', $r->user()->company_id)->whereIn('e.warehouse_id', $this->warehouses($r))->select('e.*', 'w.name as warehouse')->get() as $e) {
+            $rows[] = ['id' => $e->id, 'name' => $e->name, 'warehouse' => $e->warehouse, 'warehouse_id' => $e->warehouse_id, 'payment_basis' => $e->payment_basis, 'rate' => Decimal::money((string) $e->rate), 'phone' => $e->phone, 'active' => (bool) $e->active, ...$ops->employeeBalance($e->id, $e->warehouse_id), 'paid' => Decimal::money((string) DB::table('employee_payments')->where('employee_id', $e->id)->where('warehouse_id', $e->warehouse_id)->where('kind', 'wages')->sum('amount'))];
+        }
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function salary(Request $r)
+    {
+        $ops = $this->ops($r, 'hr.pay');
+        $d = $r->validate([...$this->common(), 'employee_id' => 'required|integer', 'kind' => 'required|in:salary,payment,advance', 'salary_amount' => $this->money(), 'paid_amount' => $this->money(), 'funding_account_id' => 'required|integer']);
+        $d['warehouse_id'] = (int) $d['warehouse_id'];
+        $d['employee_id'] = (int) $d['employee_id'];
+
+        return response()->json($ops->execute('simple:salary', $d, function () use ($ops, $d) {
+            $e = $ops->row('employees', $d['employee_id']);
+            $ops->warehouse($d['warehouse_id']);
+            $ops->fail($e->warehouse_id !== $d['warehouse_id'] || ! $e->active, 'employee_id', 'Choose an active employee in this warehouse.');
+            $result = [];
+            if ($d['kind'] === 'advance') {
+                $ops->fail(bccomp($d['paid_amount'], '0', 2) <= 0, 'paid_amount', 'Enter an advance amount.');
+
+                return $ops->employeePayment([...$d, 'kind' => 'advance', 'amount' => $d['paid_amount']]);
+            }
+            if ($d['kind'] === 'payment') {
+                $ops->fail(bccomp($d['paid_amount'], '0', 2) <= 0, 'paid_amount', 'Enter a payment amount.');
+
+                return $ops->employeePayment([...$d, 'kind' => 'wages', 'amount' => $d['paid_amount']]);
+            }
+            $month = substr($d['date'], 0, 7);
+            $has = DB::table('work_entries')->where('employee_id', $e->id)->where('warehouse_id', $e->warehouse_id)->where('basis', 'monthly')->whereBetween('date', [$month.'-01', Carbon::parse($d['date'])->endOfMonth()->toDateString()])->exists();
+            if (! $has) {
+                $ops->fail(bccomp($d['salary_amount'], '0', 2) <= 0, 'salary_amount', 'Enter the salary for this month.');
+                $result['work_id'] = $ops->work([...$d, 'job_type' => 'Salary', 'basis' => 'monthly', 'quantity' => '1', 'rate' => $d['salary_amount']])['id'];
+            }
+            if (bccomp($d['paid_amount'], '0', 2) > 0) {
+                $result['payment_id'] = $ops->employeePayment([...$d, 'kind' => 'wages', 'amount' => $d['paid_amount']])['id'];
+            }
+            $ops->fail(! $result, 'salary_amount', 'This month’s salary is already recorded. Enter a payment amount to pay the balance.');
+
+            return $result;
+        }), 201);
+    }
+}

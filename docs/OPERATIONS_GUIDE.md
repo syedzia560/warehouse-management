@@ -4,12 +4,12 @@
 
 From `backend`, run `php artisan migrate --seed`. This applies additive migrations and new role permissions. It does not reset the database or insert fictional transactions. Refresh React after migration. If the migration is pending, the application shows an explicit upgrade instruction instead of a database schema error.
 
-The restricted agent workspace cannot connect to local PostgreSQL (TCP and Unix socket both return `Operation not permitted`). The live migration has therefore not been applied by the agent. The new source is verified using isolated tests, not production business data.
+The handoff records a passing PostgreSQL/Chromium/restore baseline at `3d29b61`. The release 0.5 import migration is applied to the configured local database; no business fixtures were inserted. Current full-suite checks require disposable test-admin access. See DEVELOPMENT_PLAN.md for separate historical and current evidence.
 
 ## Initial records
 
 1. Under **Warehouses**, add each warehouse with its address. Company onboarding creates the first warehouse.
-2. Under **Users & roles**, assign each user all warehouses or selected warehouses. Company administrators retain all-warehouse access. Warehouse-scoped financial users cannot see other warehouses' figures. Employee profiles do not automatically grant login permissions.
+2. Under **Users & roles**, assign non-Super-Admin users to a single warehouse. Only Super Admin (`company.manage`, the seeded Owner role) can access multiple/all warehouses and combined reports. Accountant, Warehouse Manager, Warehouse Supervisor, Warehouse Operator and Driver remain single-warehouse scoped. Warehouse-scoped financial users cannot see other warehouses' figures. Employee profiles do not automatically grant login permissions.
 3. Create slaughterhouses/suppliers, customers, animal species, vehicles and warehouse locations in the directories. Storage locations belong to one warehouse.
 4. Under **Employees & drivers**, register your drivers and workers, home warehouse, optional linked login, starting date and default payment basis/rate. A worker does not need a login. Open the employee record to configure different job-specific rates.
 5. Define salt, chemicals, packing and other materials under **Salt, chemicals & supplies**, with their unit and reorder threshold. A used material's unit cannot be changed.
@@ -84,12 +84,23 @@ Unallocated company activity from legacy/general finance forms is shown separate
 - **Shipment documents & checklist:** choose a container, configure document kinds as required/optional, upload private PDF/JPEG/PNG evidence (5 MB maximum), and record an authorized verification note. Dispatch checks required files, checksums, expiry dates and verification. File uploads are evidence; the app does not issue government certificates. Downloads remain permission/warehouse scoped.
 - **Payroll runs & payslips:** accrue wages first under Labour; prepare one non-overlapping run per warehouse period, select employees and their unassigned earnings, enter reasoned deductions, then approve. This does not accrue wages a second time. Deductions become a liability and reduce wages available for payment. PDF/XLSX registers are available; payments/advances remain in the existing salary-payment screen. Statutory calculation and bank-specific WPS remain dependent on country/bank details.
 - **Documents:** container views and document screens offer packing lists, proformas and recognized-sale commercial invoices. Customer returns offer credit-note PDFs. Profit and stock screens offer PDF/XLSX. These are commercial records, not certified tax invoices. The lightweight PDF renderer transliterates text into its built-in Latin font.
-- **QR:** open a batch and print its QR label. A keyboard scanner can fill the Scan batch QR field. Camera integration and physical scanner testing remain open.
+- **Batch lookup:** use the header Find batch button to type a batch code or use a handheld scanner. There is no camera setup. Printable labels remain optional; camera support is deferred.
 - **Device drafts:** collection/processing forms can explicitly save, load and delete drafts for the signed-in company/user on that device. Reopen and review before submitting online. No automatic replay or offline stock posting occurs. This is draft capture, not full offline operation after a cold reload.
 - **Alerts:** `php artisan hides:alerts` generates warehouse-scoped low-material, document-expiry and unpaid-supplier-invoice alerts, deduplicated per user/event/day. Run Laravel's scheduler for the daily 08:00 Asia/Dubai schedule.
 
 ## Remaining verification and policy gates
 
-Live migration, PostgreSQL constraints/concurrency, browser/accessibility and physical QR-reader checks remain unverified in this sandbox. SMTP delivery, country-specific statutory payroll/WPS, tax compliance, supplier contracts, malware scanning/offsite document storage, full offline use, and production load/security/restore certification remain open. No existing operational journal is edited or deleted to perform a correction.
+The recorded baseline passed PostgreSQL/Chromium and restore checks. The latest additive migration is applied; new source still needs full PostgreSQL/browser regression and physical device/accessibility checks on a permitted test host. SMTP delivery, country-specific statutory payroll/WPS, tax compliance, supplier contracts, malware scanning/offsite document storage, full offline use, and production load/security/restore certification remain open. No existing operational journal is edited or deleted to perform a correction.
 
 Backup and local verification commands are documented in [release 0.4](RELEASE_0_4.md).
+
+
+## Release 0.5 floor-speed and import workflows
+
+- **Workspace scope:** Owner/Super Admin can switch warehouses or combined view; other users see their assigned warehouse badge. A changed URL/filter does not grant access to another warehouse. HR login choices also stay scoped, and a non-Super-Admin login must be assigned to the employee's warehouse before linking.
+- **Bulk attendance:** Employee attendance → Bulk daily sheet. Fill the team's hours, optionally fill all 8h/0h, and save once. Only active employees in the selected/assigned warehouse are accepted.
+- **Bulk labour:** Salary & job accruals → Bulk job / piece sheet. Choose date/job/basis, enter units and optional individual rate overrides, and save once. All entries post atomically; a rejected row rolls back the submission. Retry the unchanged submission without double charging.
+- **Quick-add:** use New supplier/species/vehicle/customer/location inside the relevant form; the new master is selected without losing the entered quantities. Smart defaults use the current warehouse/recent selections; review them before posting.
+- **Multi-batch packing:** select preserved batches from one warehouse, choose Ship selected batches, and complete the confirmed sale/container fields. Raw batches can instead prefill a processing job. Cross-warehouse packing is rejected.
+- **Shipment evidence:** upload/review required documents inside shipment details, without switching away from the shipment workflow.
+- **Data imports:** Super Admin → Data imports. Download a CSV/XLSX template, keep its ordered headers, enter real records, choose the warehouse where required, then Preview file. Review every row/error and Confirm import. Templates cover suppliers, vehicles, employees and non-controlled opening ledger accounts. Use ISO date text and fixed decimal values; a single Sheet1 without formulas; up to 500 records/5 MB. Previews expire after one hour. Confirmation is idempotent and revalidates under a transaction; existing records are never silently overwritten. Employees get no automatic login. Opening debits/credits must balance and cannot post inventory/customer/supplier/payroll control accounts outside source workflows.

@@ -1,0 +1,21 @@
+@page { margin: 5mm; }
+@page thermal { size: 64mm 80mm; margin: 2mm; }
+body { font: 15px sans-serif; color: #172b3a; background: white; margin: 16px; }
+.bar { margin-bottom: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64mm, 1fr)); gap: 10mm; }
+.card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; text-align: center; break-inside: avoid; }
+h2 { font-size: 16px; margin: 4px 0; overflow-wrap: anywhere; }
+svg { width: 46mm; height: 46mm; max-width: 100%; }
+.meta { color: #475569; margin: 4px 0 8px; font-size: 12px; }
+.code { font-family: monospace; font-size: 12px; margin: 6px 0 0; }
+.single { width: 68mm; margin: auto; }
+@media print {
+  body { margin: 0; }
+  .bar { display: none; }
+  .card { border: 0; border-radius: 0; padding: 2mm; }
+  html[data-label-size="thermal"] .grid { display: block; }
+  html[data-label-size="thermal"] .card { page: thermal; width: 56mm; height: 72mm; box-sizing: border-box; break-after: page; }
+  html[data-label-size="thermal"] .card:last-child { break-after: auto; }
+  html[data-label-size="thermal"] h2 { font-size: 11px; }
+  html[data-label-size="thermal"] .meta, html[data-label-size="thermal"] .code { font-size: 9px; }
+}

@@ -32,7 +32,7 @@ class Operations
 
                 return json_decode($existing->result, true, 512, JSON_THROW_ON_ERROR);
             }
-            $financial = in_array($action, ['create:material-lots', 'create:processing', 'create:costs', 'create:bills', 'create:work', 'bulk:work', 'create:employee-payments', 'create:transfers', 'controls:adjustments', 'controls:payments', 'controls:payroll', 'controls:refunds', 'customer:return', 'customer:refund']) || preg_match('/:(receive|complete|dispatch|deliver|receipt|issue|approve)$/', $action);
+            $financial = str_starts_with($action, 'simple:') || in_array($action, ['create:material-lots', 'create:processing', 'create:costs', 'create:bills', 'create:work', 'bulk:work', 'create:employee-payments', 'create:transfers', 'controls:adjustments', 'controls:payments', 'controls:payroll', 'controls:refunds', 'customer:return', 'customer:refund']) || preg_match('/:(receive|complete|dispatch|deliver|receipt|issue|approve)$/', $action);
             if ($financial && isset($d['date'])) {
                 $this->fail(DB::table('financial_periods')->where('company_id', $this->company)->where('locked', true)->where('starts_on', '<=', $d['date'])->where('ends_on', '>=', $d['date'])->exists(), 'date', 'This accounting period is locked.');
             }
@@ -127,7 +127,7 @@ class Operations
 
     public static function materialBalance(int $lot): object
     {
-        return DB::table('material_movements')->where('lot_id', $lot)->selectRaw('COALESCE(SUM(quantity),0) as quantity, COALESCE(SUM(value_aed),0) as value_aed')->first();
+        return DB::table('material_movements')->where('lot_id', $lot)->selectRaw('ROUND(COALESCE(SUM(quantity),0),3) as quantity, ROUND(COALESCE(SUM(value_aed),0),2) as value_aed')->first();
     }
 
     private function available(int $batch, ?int $exceptContainer = null): object
@@ -471,7 +471,7 @@ class Operations
 
     public function employeeBalance(int $employee, int $warehouse): array
     {
-        $accrued = (string) DB::table('work_entries')->where('employee_id', $employee)->where('warehouse_id', $warehouse)->sum('amount');
+        $accrued = Decimal::money((string) DB::table('work_entries')->where('employee_id', $employee)->where('warehouse_id', $warehouse)->sum('amount'));
         $payments = DB::table('employee_payments')->where('employee_id', $employee)->where('warehouse_id', $warehouse)->get();
         $paid = '0.00';
         $advance = '0.00';

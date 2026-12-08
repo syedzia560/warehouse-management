@@ -1,7 +1,40 @@
+## Simple daily workspace — 8 December 2026
+
+The default sidebar is now Overview, Stock, Deliveries, Expenses, Salaries, Financial summary, and Settings. Daily actions use one form: add stock, record delivery, add expense, or pay salary. Warehouse selection keeps records separate. Stock supports pieces, kg, bags and litres; deliveries reduce available quantities and post the actual stock cost. Sales and partial receipts are optional. Salaries support monthly accrual, balance payments and advances without recording the same monthly salary twice.
+
+Existing records remain available; detailed workflows are under Settings → Other existing records. There is no camera or QR setup in the daily workspace. Existing backend permissions and accounting ledgers remain in use. Apply migration `2026_12_08_000006_create_simple_deliveries` during upgrades (already applied locally). SQLite verification: 85 passed, 5 PostgreSQL-specific tests skipped (1,169 assertions); frontend production build passed. Browser test definitions were updated, but browser execution remains unverified in this environment.
+
 # Developer Handoff & Continuation Guide
 
-**Last updated:** 2026-12-08  
-**Branch:** `develop` (head at `3d29b61`, 5 commits ahead of `main` / `e97be14`)  
+**Latest user decision:** Keep the workflow simple. Camera setup/scanning is removed and deferred. Find batch supports a typed code or handheld scanner; no camera permissions or camera tests are required for this release.
+
+## Current continuation — working release 0.5 (08 December 2026)
+
+The baseline and five commits documented below are historical. Current changes are on `develop` after `d474dce`; they are not represented by the baseline's passing test counts.
+
+Delivered in this continuation:
+
+- Simple Find batch lookup; camera UI, camera component and camera browser checks removed by user preference.
+- Four additional database-backed Playwright workflows for strict scope, bulk attendance/piece work, quick-add, manual lookup and multi-batch packing. Five full journeys now exist in total.
+- Four decoder checks using actual PHP-generated QR labels, rotated labels and unreadable frames.
+- Go-live CSV/XLSX import templates, preview/confirmation, Unicode roster parsing, atomic validation, duplicate prevention, bounded archives/XML defenses and control-account protections. Employees do not receive automatic logins.
+- Warehouse-scoped HR login choices and rejection of employee/login warehouse mismatches.
+- Additive `data_imports` migration applied to the configured local PostgreSQL installation; basic database/schema/key deployment check passes. No business fixtures inserted into the application database.
+- Corrected current verification helper: respects PHP_BINARY and PG* settings, separates random `_test` and `_e2e` databases, uses isolated ports and rejects application databases in the test bootstrap.
+- Docker privacy exclusions, aligned 5 MB uploads, PostgreSQL client tools, scheduler/worker services, deployment readiness command and Compose smoke CI definition.
+- CSP-compatible label assets and sheet/64 × 80 mm thermal layouts. Physical printer/scanner/iPhone/Android acceptance remains external.
+- Updated README, plan, API/user/operations guides, route-inventory OpenAPI and deployment instructions.
+
+Verified here: **79 SQLite-backed tests passed, 1,101 assertions, five PostgreSQL-only skips**; React typecheck/build and **four QR decoder tests passed**. Vite patched to 7.3.8 with zero npm advisories at the check. Laravel is updated to 13.45.0 with compatible Symfony/dependency fixes; Composer reported no security advisories after the update.
+
+Current environment limits: the configured application role can migrate its own database but cannot create disposable databases. The project admin Unix socket is denied, and initializing a separate test cluster fails on shared-memory access. Chromium installed under `/tmp/hides-playwright`, but macOS denies its Mach-port bootstrap before any camera browser test can execute. Docker is not installed. Do not claim that test discovery or historical results prove the new browser/PostgreSQL/Compose paths.
+
+Next external acceptance: configure a test-admin PG connection and run `scripts/verify-local.php --browser`; run camera component checks on a host allowing Chromium launch; run remote CI/Compose smoke; supply production hosting/domain, SMTP recipient/service, offsite encrypted retention and payroll country/bank rules. Driver/offline/enterprise domain decisions below remain deferred rather than silently completed.
+
+---
+
+**Last updated:** 2026-12-08
+**Historical baseline branch:** `develop` at `3d29b61`; continuation starts after handoff commit `d474dce` (current edits are uncommitted).
 **Required stack (`AGENTS.md`):**
 - **Backend:** Laravel (PHP 8.5)
 - **Database:** PostgreSQL (16 / 17)
@@ -129,41 +162,26 @@ PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD= \
 
 ---
 
-## 4. What Still Needs To Be Done
+## 4. Current remaining work after continuation
 
-Work remaining is grouped by urgency from launch-blocking (`P0`) to domain expansion (`P2`):
+### P0 — external launch acceptance
 
-### P0 — Pre-Production & Launch Readiness
-1. **Cross-Browser Camera QR Fallback (iOS Safari / Firefox)**:
-   - `CameraQrScanner` (`frontend/src/App.tsx`) currently relies on the native `BarcodeDetector` browser API, which works in Chromium/Android Chrome but is **not supported in iOS Safari or Firefox** without a fallback.
-   - **Next action:** Add a lightweight pure-JS fallback decoder (e.g., `jsqr` decoding frames from a hidden `<canvas>` when `!("BarcodeDetector" in window)`) and test camera permission & scanning on a physical iPhone/Android phone over HTTPS.
-2. **Expand Playwright E2E Coverage for New Workflows**:
-   - `frontend/e2e/foundation.spec.ts` covers the core accounting/operations lifecycle, but does not yet exercise the newly added Tiers 1–3 & strict-isolation UI paths.
-   - **Next action:** Add Chromium tests for:
-     - Single-warehouse isolation (non-Owner user cannot switch warehouses or view other warehouses' data/employees/combined report)
-     - Bulk attendance & bulk piece-work submission (`POST /api/ops/attendance/bulk`, `POST /api/ops/work/bulk`)
-     - Inline master quick-add during operational forms
-     - Camera/manual QR batch scan lookup (`HIDES:BATCH:<id>`) & multi-select container packing
-3. **Update Stale Project Documentation & OpenAPI Spec**:
-   - `README.md`, `DEVELOPMENT_PLAN.md`, `docs/API.md`, `docs/OPERATIONS_API.md`, `docs/OPERATIONS_GUIDE.md`, `docs/USER_GUIDE.md`, and `docs/openapi.json` predate the Tier 1–3 routes/roles (`Warehouse Manager`, `Warehouse Operator`, `/ops/attendance/bulk`, `/ops/work/bulk`, `/batch-labels`, per-warehouse enforcement) and still describe PostgreSQL/Playwright/restore checks as unexecuted sandbox blockers.
-   - **Next action:** Regenerate/update `docs/openapi.json`, API/user docs, and `README.md` status notes to match the live codebase.
-4. **Deployment, CI & Production Infrastructure Verification**:
-   - **SMTP & Password Reset:** Configure real `MAIL_*` + `FRONTEND_URL` credentials in deployment `.env` and test an end-to-end password-reset email (`docs/RELEASE_0_4.md`).
-   - **Docker Compose & Remote CI:** Verify `compose.yaml` (`docker compose up --build -d`) in a staging environment and run GitHub Actions CI remotely when merging `develop` -> `main`.
-   - **Backups & Alerts Scheduler:** Configure cron/supervisor for Laravel scheduler (`alerts` daily at `08:00`, `hides:backup` at `02:00 Asia/Dubai` with `OPERATIONS_BACKUP_ENABLED=true`), attach offsite encrypted storage, and store `APP_KEY` in a separate secrets manager.
+1. **Run current database/browser regression on a permitted host.** The baseline below predates imports, decoder changes and dependency patches. Supply PG* test-admin access to `scripts/verify-local.php --browser`; it creates only random `_test` / `_e2e` databases. The suite contains five full journeys. Camera checks were removed following the user’s decision to defer camera support.
+2. **Run remote CI and Compose smoke.** Source now defines PostgreSQL, frontend build/QR/audits, camera browser tests, full browser journeys and Docker smoke. No remote run or production deployment is claimed. Docker is absent from this execution host.
+3. **Configure production service details.** Hosting provider/domain, HTTPS termination, real SMTP service/approved recipient, encrypted offsite backup retention and separately retained APP_KEY remain required. Compose now includes scheduler/worker and PostgreSQL client tools. Use `hides:deployment-check --production`, then verify actual reset delivery, current-release restore and service operation.
+4. **Physical device/accessibility acceptance.** Camera fallback is implemented and four independent decoding tests pass. Check a real iPhone/Android over HTTPS, permission denial/recovery, USB/Bluetooth scanning and thermal printer paper/margins. The label UI now supports sheets and 64 × 80 mm thermal layouts and works under production CSP.
 
-### P1 — Floor Operations & Field Ergonomics
-5. **Hardware Barcode Scanner & Label Printing Verification**:
-   - Test USB/Bluetooth keyboard-wedge handheld scanners in the **Scan batch QR label** modal and validate thermal printer sizing/margins for `GET /api/batch-labels` and `GET /api/batch-labels/{id}`.
-6. **Dedicated Phone-First Driver Workflow**:
-   - `Driver` currently holds only `dashboard.view` (`DatabaseSeeder.php`). Confirm with warehouse stakeholders whether drivers need a restricted mobile pickup/delivery confirmation view (without access to purchase rates or financial reports).
-7. **True Offline Queue (If Needed in Low-Signal Slaughterhouses)**:
-   - Device drafts currently require online connectivity to review and submit (`docs/RELEASE_0_4.md`). If collection teams work without cellular coverage, add IndexedDB draft persistence + service-worker/PWA background sync with idempotency keys.
-8. **Data Import Tools**:
-   - Add CSV/XLSX import workflows for initial go-live opening balances, suppliers, vehicles, and employee rosters.
+### P1 — decisions rather than assumed requirements
 
-### P2 — Deferred Domain & Enterprise Features (from `docs/RELEASE_0_4.md`)
-9. **UAE WPS / Statutory Payroll Files**: Requires company country/bank WPS file specification (current payroll records earnings, explicit approved deductions, and payslip registers).
-10. **Purchasing & Variance Depth**: Formal supplier purchase contracts, PO-to-GRN-to-invoice 3-way variance workflows, and positive inventory variance valuation flows.
-11. **Attachment Security & International Documents**: Malware scanning for uploaded private shipment/HR files (`ShipmentDocumentController.php` etc.), sensitive HR attachment support, and Unicode font embedding in PDF exports (currently Latin font with transliteration; XLSX already preserves Unicode).
-12. **Automated Authority Clearance & Tax Certification**: Statutory authority APIs/tax e-invoicing integration if required post-launch.
+5. **Driver workflow:** confirm whether drivers need pickup/delivery confirmations. Current Driver remains minimal; no new access or revenue-recognition permission was silently granted.
+6. **Offline queue:** confirm actual low-signal requirements. Reviewed device drafts are implemented, but true IndexedDB/background synchronization is deferred and is not advertised as delivered.
+7. **Data imports:** delivered for suppliers, vehicles, employee rosters and balanced non-controlled opening ledger accounts. Inventory/customer/supplier/payroll opening balances must still use source workflows. Import limits/validation and templates are documented in the operating guide.
+
+### P2 — deferred domain / enterprise features
+
+8. **Statutory payroll/WPS:** country and bank specification, then professional/current-rule verification.
+9. **Purchasing depth:** formal contracts, purchase orders, three-way variance approval and positive stock-variance valuation.
+10. **Attachments / international PDFs:** actual malware scanning, sensitive HR documents, offsite object storage and embedded Unicode PDF fonts. XLSX text already preserves Unicode.
+11. **Tax / authority integrations:** jurisdiction/provider agreements and official tax/e-invoicing/clearance requirements before implementation.
+
+These remain open; the working source is an operating release, not a certified implementation of every enterprise feature in the original prompt. See DEPLOYMENT.md and DEVELOPMENT_PLAN.md for exact current evidence and requirements.

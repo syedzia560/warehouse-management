@@ -106,7 +106,7 @@ class WorkspaceController extends Controller
     {
         $c = $this->company($r);
         abort_unless(in_array($type, self::TYPES), 404);
-        $d = $r->validate(['prefix' => ['required', 'regex:/^[A-Z][A-Z0-9_-]{0,19}$/', Rule::unique('document_number_formats')->where('company_id', $c)->where('document_type', '!=', $type)], 'padding' => 'required|integer|between:4,10']);
+        $d = $r->validate(['prefix' => ['required', 'regex:/^[A-Z][A-Z0-9_-]{0,19}$/', Rule::unique('document_number_formats')->where(fn ($q) => $q->where('company_id', $c)->where('document_type', '!=', $type))], 'padding' => 'required|integer|between:4,10']);
         // A customized prefix may not take another document type's fallback prefix.
         abort_if($d['prefix'] !== $type && in_array($d['prefix'], self::TYPES), 422, 'Choose a prefix distinct from other document types.');
         DB::transaction(function () use ($c, $type, $d) {

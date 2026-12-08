@@ -1,0 +1,211 @@
+import { test, expect, type Page } from "playwright/test";
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+type Fixture = Record<string, any>;
+function fixture(): Fixture {
+  return JSON.parse(
+    execFileSync(
+      process.env.PHP_BINARY || "php",
+      ["tests/Support/browser-workflows.php"],
+      {
+        cwd: fileURLToPath(new URL("../../backend/", import.meta.url)),
+        env: process.env,
+        encoding: "utf8",
+      },
+    ),
+  );
+}
+function totp() {
+  const bytes = Buffer.alloc(8);
+  bytes.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const hash = createHmac("sha1", "12345678901234567890")
+    .update(bytes)
+    .digest();
+  return String(
+    (hash.readUInt32BE(hash[19] & 15) & 0x7fffffff) % 1000000,
+  ).padStart(6, "0");
+}
+async function login(page: Page, f: Fixture, actor = "owner") {
+  await page.goto("/");
+  await page.getByLabel("Email address", { exact: true }).fill(f[actor]);
+  await page.getByLabel("Password", { exact: true }).fill(f.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  if (actor !== "manager") {
+    await expect(
+      page.getByRole("heading", { name: "Verify your identity" }),
+    ).toBeVisible();
+    await page.getByLabel("Verification or recovery code").fill(totp());
+    await page.getByRole("button", { name: "Verify & sign in" }).click();
+  }
+  await expect(
+    page.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+}
+const nav = async (page: Page, name: string) => {
+  const routes: Record<string, string> = {
+    "Employees & drivers": "ops-employees",
+    "Warehouse profit & reconciliation": "warehouse-profit",
+    "Employee attendance": "ops-attendance",
+    "Salary & job accruals": "ops-work",
+    "Collection trips": "ops-trips",
+    "Skin stock & batches": "ops-batches",
+  };
+  const hash = await page.evaluate(() => window.location.hash);
+  await page.goto(
+    "/#/" + routes[name] + (hash.includes("?") ? "?" + hash.split("?")[1] : ""),
+  );
+};
+
+test("warehouse accountant cannot switch scope, read foreign employees or see a combined report", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f, "accountant");
+  await expect(
+    page.getByRole("combobox", { name: "Workspace scope" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".warehouse-badge")).toHaveText(f.warehouseAName);
+  await nav(page, "Employees & drivers");
+  await expect(
+    page.getByRole("row").filter({ hasText: f.alice }),
+  ).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: f.other })).toHaveCount(
+    0,
+  );
+  expect(
+    (await page.request.get(`/api/ops/employees/${f.employeeB}`)).status(),
+  ).toBe(403);
+  expect(
+    (await page.request.get(`/api/ops/batches/${f.batchB}`)).status(),
+  ).toBe(403);
+  expect(
+    (
+      await page.request.get(`/api/ops/report?warehouse_id=${f.warehouseB}`)
+    ).status(),
+  ).toBe(403);
+  const result = await (await page.request.get("/api/ops/report")).json();
+  expect(result.warehouses.map((w: any) => w.warehouse_id)).toEqual([
+    f.warehouseA,
+  ]);
+  expect(result.combined_net_profit).toBeNull();
+  await nav(page, "Warehouse profit & reconciliation");
+  await expect(page.getByText(f.warehouseBName, { exact: true })).toHaveCount(
+    0,
+  );
+});
+
+test("manager records a whole shift and piece-work team within the assigned warehouse", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f, "manager");
+  await nav(page, "Employee attendance");
+  await page
+    .getByRole("button", { name: "Bulk daily sheet", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(f.other, { exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Fill all 8h" }).click();
+  const attendance = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/ops/attendance/bulk") &&
+      r.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Save all" }).click();
+  expect((await attendance).status()).toBe(201);
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("row").filter({ hasText: f.alice }),
+  ).toContainText("8");
+  await nav(page, "Salary & job accruals");
+  await page.getByRole("button", { name: "Bulk job / piece sheet" }).click();
+  await dialog.getByLabel("Job type").fill("Salting");
+  await dialog.getByLabel("Payment basis").selectOption("piece");
+  await dialog.getByLabel("Units for " + f.alice).fill("10");
+  await dialog.getByLabel("Units for " + f.bob).fill("20");
+  const work = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/ops/work/bulk") && r.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Save all" }).click();
+  expect((await work).status()).toBe(201);
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("row").filter({ hasText: f.alice }),
+  ).toContainText("20.00");
+  await expect(page.getByRole("row").filter({ hasText: f.bob })).toContainText(
+    "40.00",
+  );
+});
+
+test("inline quick-add retains a trip draft", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+  await nav(page, "Collection trips");
+  await page.getByRole("button", { name: "Add record", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Collected pieces").fill("7");
+  await dialog
+    .getByRole("button", { name: "+ New supplier", exact: true })
+    .click();
+  await dialog
+    .getByLabel("Name", { exact: true })
+    .fill(f.tag + " Inline supplier");
+  await dialog
+    .getByRole("button", { name: "Add & select", exact: true })
+    .click();
+  await expect(dialog.getByLabel("Collected pieces")).toHaveValue("7");
+  await expect(
+    dialog.getByLabel("Slaughterhouse", { exact: false }),
+  ).toContainText(f.tag + " Inline supplier");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+
+test("selected preserved batches prefill one warehouse's container packing form", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+  await nav(page, "Skin stock & batches");
+  const a = page.getByRole("row").filter({ hasText: f.batchReference });
+  await a.getByRole("checkbox").check();
+  const response = await page.request.get(`/api/ops/batches/${f.batchA2}`);
+  const b = await response.json();
+  await page
+    .getByRole("row")
+    .filter({ hasText: b.reference })
+    .getByRole("checkbox")
+    .check();
+  await page
+    .getByRole("button", { name: "Ship 2 batches", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Confirmed customer sale")
+    .selectOption(String(f.sale));
+  await dialog.getByLabel("Container number").fill(f.tag + "-PACK");
+  await dialog
+    .getByLabel("Sale amount allocated to this container")
+    .fill("200.00");
+  await dialog
+    .getByRole("button", { name: "Save & record", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const c = await (
+    await page.request.get("/api/ops/containers?q=" + encodeURIComponent(f.tag))
+  ).json();
+  expect(c.data[0].warehouse_id).toBe(f.warehouseA);
+  expect(c.data[0].items.map((item: any) => item.batch_id).sort()).toEqual(
+    [f.batchA, f.batchA2].sort(),
+  );
+});

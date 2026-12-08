@@ -307,6 +307,20 @@ class OperationsTest extends TestCase
         DB::transaction(fn () => DB::table('stock_adjustments')->where('id', $adjustment)->update(['reason' => 'Changed after approval']));
     }
 
+    public function test_hr_choices_and_employee_login_links_do_not_cross_warehouse_scope(): void
+    {
+        $make = function (string $role, string $email, int $warehouse) {
+            return $this->postJson('/api/users', ['name' => $role, 'email' => $email, 'password' => 'WarehousePassword123', 'role_id' => DB::table('roles')->where('name', $role)->value('id'), 'all_warehouses' => false, 'warehouse_ids' => [$warehouse]])->assertCreated()->json('id');
+        };
+        $other = $make('Driver', 'driver-other@example.test', $this->b);
+        $manager = $make('Warehouse Manager', 'manager-scope@example.test', $this->a);
+        $this->actingAs(User::findOrFail($manager));
+        $choices = $this->getJson('/api/ops/options')->assertOk()->json('users');
+        $this->assertNotContains($other, array_column($choices, 'id'));
+        $this->postJson('/api/ops/employees', ['idempotency_key' => $this->key(), 'warehouse_id' => $this->a, 'user_id' => $other, 'name' => 'Wrong linked warehouse', 'job_title' => 'Driver', 'starts_on' => '2026-12-01', 'payment_basis' => 'day', 'rate' => '10.00'])->assertUnprocessable();
+        $this->assertDatabaseMissing('employees', ['name' => 'Wrong linked warehouse']);
+    }
+
     public function test_complete_lifecycle_costs_payroll_shipping_and_profit_reconcile(): void
     {
         $trip = $this->trip();

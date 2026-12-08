@@ -1,5 +1,5 @@
 // Cache only the application shell. API responses, documents and credentials are never cached.
-const CACHE = "hides-shell-v04";
+const CACHE = "hides-shell-v05";
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.add("/")));
 });

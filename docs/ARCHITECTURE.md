@@ -34,7 +34,7 @@ erDiagram
     COMPANIES ||--o{ FINANCIAL_PERIODS : locks
 ```
 
-## Inventory foundation diagram (write workflows pending)
+## Inventory and operating workflow schema
 
 ```mermaid
 erDiagram
@@ -82,10 +82,19 @@ Primary implementation references: [RFC 6238](https://www.rfc-editor.org/rfc/rfc
 
 The agreed operating-flow implementation is recorded in OPERATING_FLOW.md and OPERATIONS_GUIDE.md. The additive operations migration adds employee/pay records, collection trips/receiving, consumables, processing inputs/outputs, lineage, confirmed sales, containers, reservations, expense allocations, customer receipts, transfers and warehouse dimensions on journals. Existing unassigned journals stay unassigned.
 
-`Operations::execute` locks the company, checks a source UUID/action/hash, enforces locked financial periods and commits all stock/financial mutations atomically. The result is cached only inside the successful transaction. Receipt status and source uniqueness prevent duplicate receiving even with a new request key. Batch/material ledger balances are never overwritten. PostgreSQL guards add nonnegative stock/material checks and a same-warehouse container check; their execution is still pending on a permitted PostgreSQL host.
+`Operations::execute` locks the company, checks a source UUID/action/hash, enforces locked financial periods and commits all stock/financial mutations atomically. The result is cached only inside the successful transaction. Receipt status and source uniqueness prevent duplicate receiving even with a new request key. Batch/material ledger balances are never overwritten. PostgreSQL guards add nonnegative stock/material checks and a same-warehouse container check; the handoff records a passing PostgreSQL baseline; newly added paths still require the current PostgreSQL regression gate.
 
 Batch-specific piece costing, material-lot quantity costing and exact residual allocation use bcmath. A processing job moves raw/material value into WIP; payroll accrual and approved direct costs add to WIP once. Salary payments settle liabilities rather than re-expensing wages. Finished output absorbs normal loss; abnormal loss is expensed separately. A shared expense bill validates its exact total across allocations and cannot reuse its source reference.
 
 Reservations do not change physical stock. Dispatch consumes reserved batches from exactly one warehouse and posts COGS or in-transit stock. Explicit dispatch/delivery transfer-of-control policy determines revenue recognition. Customer advances are separate liabilities; settlement and historical-rate differences are posted once. Container contribution and warehouse net profit are separate metrics. Transfers use four journal lines through inter-warehouse clearing so each warehouse remains balanced without creating company profit.
 
 The generic finance reversal endpoint refuses operation-source journals, which must eventually be corrected by domain-specific returns/adjustments. Those correction workflows are a release limitation, not silently simulated by deleting history. Limited warehouse users see filtered journal lines and trial balance, and payroll/cost data is redacted according to backend permissions.
+
+
+## Release 0.5 go-live controls
+
+`data_imports` stores actor/company-scoped UUID previews, normalized rows, validation errors, one-hour expiry, content fingerprint and committed result. Confirmation holds the company lock, revalidates the preview and dispatches through the existing master/employee/accounting controllers. All rows and the audit event commit together; replays return the saved result. Controlled subledger accounts are blocked from opening-ledger imports.
+
+Camera decoding is native-first with a dynamically loaded local jsQR fallback, bounded frame size and one decode in flight. Streams stop on success, cancellation, errors and unmount. Printable labels use same-origin external CSS/JavaScript under the production CSP.
+
+Compose includes PHP-FPM, frontend, PostgreSQL, scheduler and queue worker. Images exclude private storage/environment files and provide PostgreSQL clients. `hides:deployment-check` separates local schema/key readiness from production configuration and external acceptance.

@@ -1,4 +1,4 @@
-name: Foundation checks
+name: Warehouse release checks
 on: [push, pull_request]
 jobs:
   backend:
@@ -32,6 +32,7 @@ jobs:
           DB_USERNAME: hides
           DB_PASSWORD: test-only-password
       - run: vendor/bin/pint --test
+      - run: composer audit --locked --no-dev
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -46,6 +47,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+      - run: npm run test:qr
+      - run: npm audit --audit-level=high
 
   browser:
     runs-on: ubuntu-latest
@@ -93,3 +99,30 @@ jobs:
         with:
           name: browser-failure-traces
           path: frontend/test-results/
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure disposable Compose environment
+        run: |
+          printf 'POSTGRES_PASSWORD=compose-test-only-password\nAPP_KEY=base64:%s\nAPP_URL=http://localhost:8080\nSESSION_SECURE_COOKIE=false\n' "$(openssl rand -base64 32)" > .env
+      - run: docker compose build
+      - run: docker compose up -d db
+      - run: docker compose run --rm backend php artisan migrate --seed --force
+      - run: docker compose up -d backend frontend scheduler worker
+      - name: Verify session endpoint and schema
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/session | python3 -c 'import json,sys; assert "csrf_token" in json.load(sys.stdin)'; then break; fi
+            if [ "$attempt" = 30 ]; then exit 1; fi
+            sleep 2
+          done
+          docker compose exec -T backend php artisan hides:deployment-check
+          curl --fail --silent http://127.0.0.1:8080/api/labels/assets/labels.css | head -c 100
+      - name: Container diagnostics
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Clean up disposable containers
+        if: always()
+        run: docker compose down -v

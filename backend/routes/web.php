@@ -6,19 +6,35 @@ use App\Http\Controllers\ControlController;
 use App\Http\Controllers\CustomerReturnController;
 use App\Http\Controllers\ErpController;
 use App\Http\Controllers\ExportController;
+use App\Http\Controllers\ImportController;
 use App\Http\Controllers\OperationsController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\ShipmentDocumentController;
+use App\Http\Controllers\SimpleController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('api')->group(function () {
+    Route::get('/labels/assets/{asset}', [ExportController::class, 'labelAsset']);
     Route::get('/session', [AuthController::class, 'session']);
     Route::post('/login/mfa', [AuthController::class, 'challenge'])->middleware('throttle:mfa');
     Route::post('/forgot-password', [AuthController::class, 'forgot'])->middleware('throttle:recovery');
     Route::post('/reset-password', [AuthController::class, 'reset'])->middleware('throttle:recovery');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
     Route::middleware(['auth', 'workspace.session'])->group(function () {
+        Route::get('/simple/summary', [SimpleController::class, 'summary']);
+        Route::get('/simple/stock', [SimpleController::class, 'stock']);
+        Route::post('/simple/stock', [SimpleController::class, 'receive']);
+        Route::get('/simple/deliveries', [SimpleController::class, 'deliveries']);
+        Route::post('/simple/deliveries', [SimpleController::class, 'deliver']);
+        Route::post('/simple/deliveries/{id}/payment', [SimpleController::class, 'payment']);
+        Route::get('/simple/expenses', [SimpleController::class, 'expenses']);
+        Route::post('/simple/expenses', [SimpleController::class, 'expense']);
+        Route::get('/simple/salaries', [SimpleController::class, 'salaries']);
+        Route::post('/simple/salaries', [SimpleController::class, 'salary']);
+        Route::get('/imports/{resource}/template/{format}', [ImportController::class, 'template']);
+        Route::post('/imports/{resource}/preview', [ImportController::class, 'preview']);
+        Route::post('/imports/{id}/commit', [ImportController::class, 'commit']);
         Route::get('/security/mfa', [SecurityController::class, 'show']);
         Route::post('/security/mfa/enroll', [SecurityController::class, 'enroll'])->middleware('throttle:mfa');
         Route::post('/security/mfa/confirm', [SecurityController::class, 'confirm'])->middleware('throttle:mfa');

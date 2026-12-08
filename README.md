@@ -1,152 +1,79 @@
+## Simple daily workspace — 8 December 2026
+
+The default sidebar is now Overview, Stock, Deliveries, Expenses, Salaries, Financial summary, and Settings. Daily actions use one form: add stock, record delivery, add expense, or pay salary. Warehouse selection keeps records separate. Stock supports pieces, kg, bags and litres; deliveries reduce available quantities and post the actual stock cost. Sales and partial receipts are optional. Salaries support monthly accrual, balance payments and advances without recording the same monthly salary twice.
+
+Existing records remain available; detailed workflows are under Settings → Other existing records. There is no camera or QR setup in the daily workspace. Existing backend permissions and accounting ledgers remain in use. Apply migration `2026_12_08_000006_create_simple_deliveries` during upgrades (already applied locally). SQLite verification: 85 passed, 5 PostgreSQL-specific tests skipped (1,169 assertions); frontend production build passed. Browser test definitions were updated, but browser execution remains unverified in this environment.
+
 # HIDES ERP
 
-Animal hides and skins ERP for a Ras Al Khaimah startup. Laravel + PostgreSQL backend, React + TypeScript frontend. English, AED, Asia/Dubai, DD/MM/YYYY.
+Multi-warehouse hides and skins operations using **Laravel/PHP 8.5, PostgreSQL, and React 19/TypeScript**. AED accounting, Asia/Dubai dates, and single-warehouse containers are preserved.
 
-**Current increment: multi-warehouse operations release 0.4, with release verification pending.** This repository is not the full production ERP described in the master prompt. See [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) for precise scope and outstanding requirements.
+Current working release: **0.5**. The core collection → receiving → salting/processing → finished batch → confirmed sale/container → settlement/profit workflow is implemented. Production launch still requires the environment-specific checks listed below; this is not a claim that every deferred enterprise module is complete.
 
-## Implemented
+## Delivered workflow
 
-- Secure one-time CLI owner creation; no public signup, seeded credentials, or fictional business records.
-- Session authentication with CSRF tokens, encrypted database sessions, password hashing, login rate limits, and logout.
-- Backend permissions for Owner, Accountant, Warehouse Supervisor, Driver and company-defined custom roles; separate master create/edit and CSV export permissions.
-- TOTP two-factor enrollment/login, encrypted secrets, single-use recovery codes, configurable privileged enrollment (optional locally), password reset and immediate session revocation.
-- User editing/deactivation, last-Owner protection, and custom role editor.
-- Company/warehouse settings, private logo upload, configurable numbering, reference master data, additional currencies and dated immutable exchange rates.
-- Global search with permission filtering, personal notification inbox, and accessible keyboard focus containment in dialogs.
-- First-time company/warehouse setup; configurable species, locations, customers, suppliers/slaughterhouse directory, and fleet directory.
-- Responsive React workspace with dark mode, search, status filters, pagination, validated create/edit forms, and empty states.
-- Editable chart of accounts; system/used account classifications protected.
-- AED owner contributions, withdrawals, owner loans/repayments, paid operating expenses, and manual journals.
-- Transactional, decimal double-entry accounting, unique numbering, idempotency keys, reversals, period locks, trial balance, CSV export, audit history, and database-backed dashboard.
-- PostgreSQL-only deferred balance constraints, cross-company journal validation, and immutable accounting/audit/stock records.
+- Separate warehouses with strict user scope. Only Super Admin (`company.manage`, seeded Owner) can access combined warehouse data/reports. Accountant, Warehouse Manager, Warehouse Supervisor, Warehouse Operator and Driver are assigned at most one warehouse. Employee records and login accounts remain separate.
+- Registered slaughterhouse pickups, driver/vehicle records, piece/kg/fixed/contract/free purchase bases, partial/final receiving, discrepancies and supplier traceability.
+- Salt, chemicals and daily supplies; processing inputs/WIP, costs, approvals, finished batches, normal/abnormal losses, reservations and transfers.
+- Flexible wages and job rates; attendance and bulk shift/piece-work sheets; salaries, deductions, advances, payroll registers and payslips.
+- Confirmed sales, multi-batch packing into one warehouse's container, dispatch/delivery recognition, documents, receipts, returns, refunds, realized FX and container/warehouse profit.
+- Balanced append-only accounting, period locks, reversals, shared expense allocations, reconciliation, audit and scoped operational alerts.
+- Fast forms, smart pre-fills, inline master creation, mobile navigation, a simple Find batch field for typed codes or handheld scanners. Camera scanning is deferred by user preference.
+- CSP-compatible printable sheet/64 × 80 mm thermal QR labels; PDF/XLSX commercial documents and registers.
+- Super Admin CSV/XLSX imports for suppliers, vehicles, employees and balanced non-controlled opening ledger accounts. Preview, validate and explicitly confirm; no silent updates or duplicate confirmation postings.
+- Secure sessions, configurable privileged MFA, roles, private documents, password reset, device drafts, backup/restore tools and deployment checks.
 
-The agreed operating flow is now implemented in source: separate warehouses and user access, slaughterhouse collection trips, receiving discrepancies, raw lots, salt/chemical inventory, daily issues, processing/WIP, finished batches and lineage, warehouse transfers, flexible employee wages/advances, confirmed customer sales, single-warehouse containers, customer settlement and warehouse/container profitability. Shared bills allocate exactly once across their targets. See [the operations guide](docs/OPERATIONS_GUIDE.md) for the actual screens and cost policy.
+Device drafts are not a complete offline synchronization system. Driver mobile confirmations, statutory WPS, formal purchasing variances, HR document security, Unicode PDF fonts and authority/tax integrations remain conditional/deferred scope in [the handoff](docs/HANDOFF.md).
 
-Release 0.4 adds partial receiving, approved skin/consumable counts and write-offs, supplier returns/credits and invoice settlement/refunds, inspected customer returns/credits/refunds, reservation cancellation, shipment evidence/checklists, PDF/XLSX documents, batch QR labels, payroll runs/payslips, device drafts and scheduled alerts. See [release details and remaining gates](docs/RELEASE_0_4.md).
+## Local setup and upgrade
 
-Production verification remains open. Statutory payroll/WPS needs the payroll country and bank specification; SMTP delivery needs a configured service. Automated authority clearance, tax certification, positive inventory variance valuation and full supplier contracts remain outside this increment.
-
-## Apply this upgrade
+Do not change the workstation's global PHP symlink: other Valet sites use PHP 8.3. Invoke PHP 8.5 explicitly. Prerequisites include Composer, PostgreSQL, Node 22.12+, and PHP extensions `pdo_pgsql`, `bcmath`, `mbstring`, `intl`, `gd`, `zip`, `dom` and `simplexml`.
 
 ```sh
 cd backend
-php artisan migrate --seed
+/opt/homebrew/opt/php@8.5/bin/php artisan migrate --seed
 ```
 
-Run this in your Mac terminal and refresh the frontend. It preserves existing data. The agent attempted the migration against the project PostgreSQL socket, but the restricted environment denied the connection (`Operation not permitted`), so the live database upgrade is **not applied**. The app shows a database-upgrade instruction until migration is complete. No fictional business records are inserted.
+This applies additive migrations and system roles without resetting business records. On a new installation only, create the first Owner with `php artisan hides:owner your-real-email` and complete onboarding. Keep real environment files out of Git. The local-only owner seeder is not a production provisioning method.
 
-## Requirements
-
-PHP 8.5 with pdo_pgsql, bcmath, mbstring, intl, gd, zip and standard Laravel extensions; Composer 2; PostgreSQL 17; Node 22.12+; npm. Lockfiles pin the installed dependencies. Docker Compose is an alternative.
-
-## One-command local database setup
-
-From your Mac terminal:
-
-```sh
-cd /Users/ziasmac/Applications/warehouse-management
-bash scripts/setup-local.sh
-```
-
-This creates a private project PostgreSQL cluster under `.runtime` on port 55432, configures the local Laravel environment with a generated database password, installs dependencies, runs pending migrations and the roles/permissions seeder, prompts for your real owner email/password if no users exist, and builds React. It preserves existing application keys, user accounts and business records and does not touch Homebrew's shared PostgreSQL cluster. Run it directly in your terminal; the restricted agent environment cannot start PostgreSQL or connect to it.
-
-After successful setup, the script prints the commands to start Laravel and React. Complete MFA enrollment and company onboarding in the browser. PostgreSQL keeps running in the background; to stop this project cluster, use `pg_ctl -D .runtime/postgres stop` from the repository root. Do not delete `.runtime` after entering real records.
-
-## Local installation
-
-Create two separate PostgreSQL databases: `hides_erp` for development and `hides_erp_test` for tests, with a dedicated database user. Never run the tests against business data.
-
-```sh
-cd backend
-composer install
-cp .env.example .env
-```
-
-Set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` and `APP_URL` in `backend/.env`, then:
-
-```sh
-php artisan key:generate
-php artisan migrate --seed
-php artisan hides:owner owner@your-company.com --name="Business Owner"
-php artisan serve --host=127.0.0.1 --port=8000
-```
-
-The owner command prompts privately for a password. It requires at least 12 characters with uppercase, lowercase, and numbers, and refuses to run when any user already exists. Do not use an email you do not control.
-
-In another terminal:
+For the API, use PHP 8.5 Valet at `http://warehouse-management.test` or start `artisan serve --host=127.0.0.1 --port=8000`. Then:
 
 ```sh
 cd frontend
 npm ci
-npm run dev
+VITE_API_PROXY_TARGET=http://warehouse-management.test npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. Vite proxies `/api` to Laravel on port 8000. Use this exact host consistently for session cookies. Sign in with the owner account, complete onboarding, then enter actual capital and business partners. There are no production demo credentials. Browser fixtures live under tests, are gated to a disposable PostgreSQL database ending `_e2e`, and are never inserted by normal migrations or seeders.
+Use `VITE_API_PROXY_TARGET=http://127.0.0.1:8000` with artisan serve. React opens at `http://127.0.0.1:5173`. Local privileged MFA is optional when `REQUIRE_PRIVILEGED_MFA=false`; production Compose enables it.
 
-The seeder installs only roles and permissions. The onboarding flow creates the chart of accounts and your warehouse, without transactions or inventory. All dashboard values derive from the database.
+## Verification
 
-## Tests and build
+**Recorded baseline:** `docs/HANDOFF.md` records PostgreSQL **77/77 tests, 1,058 assertions**, one Chromium lifecycle and a 75-table backup/restore rehearsal at commit `3d29b61`. That historical evidence is not proof that new release 0.5 changes have passed those same gates.
+
+**This continuation:** 79 backend tests pass on isolated SQLite, 1,101 assertions; five PostgreSQL-only tests are skipped. React typecheck/build and four independent QR decoder tests pass. Vite was updated to 7.3.8 and Laravel to 13.45.0 with compatible Symfony fixes; npm and Composer audits reported zero advisories after remediation. The additive import migration has been applied to the configured local PostgreSQL database and the local database/schema/key deployment check passes. No business fixtures were inserted into that database.
+
+Five PostgreSQL-backed browser journeys are defined. Camera UI and its browser checks were removed at the user’s request. Current PostgreSQL full-suite verification is blocked by missing disposable test databases/admin access; new cluster initialization is denied shared-memory access. Docker is unavailable here. Remote CI, physical device/printer tests, live SMTP and production infrastructure are not certified by local test discovery.
 
 ```sh
 cd backend
-php artisan test
-vendor/bin/pint --test
-```
-
-The default test suite uses isolated in-memory SQLite to exercise application behavior; four PostgreSQL-only integrity/concurrency tests are skipped. To test the actual target database and constraints:
-
-```sh
-DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=hides_erp_test DB_USERNAME=hides DB_PASSWORD=your-test-password vendor/bin/phpunit
-```
-
-Tests refresh their database. **Use only the disposable test database.** CI runs the suite with PostgreSQL 17. It has not been executed remotely from this workspace.
-
-```sh
-cd frontend
+/opt/homebrew/opt/php@8.5/bin/php vendor/bin/pint --test
+/opt/homebrew/opt/php@8.5/bin/php vendor/bin/phpunit
+cd ../frontend
 npm run build
+PHP_BINARY=/opt/homebrew/opt/php@8.5/bin/php npm run test:qr
 ```
 
-Local verification on 07/12/2026: React TypeScript production build passed; 69 backend tests passed with 922 assertions; 5 PostgreSQL-specific tests skipped. PostgreSQL startup was blocked by the execution sandbox's shared-memory restrictions. Docker is not installed in this environment, so Compose build/start and backup restoration are not verified. The sandbox also blocks binding local HTTP ports, so interactive browser verification could not run.
-
-## Phase 1 security setup
-
-Local development makes two-factor setup optional (`REQUIRE_PRIVILEGED_MFA=false`); it remains available under Security. Production Compose enforces privileged enrollment (`REQUIRE_PRIVILEGED_MFA=true`). Use a compatible authenticator and manually add the displayed secret. Ten recovery codes are shown once; retain them securely. MFA is preserved by password reset. Admin access changes and password resets revoke existing sessions. There is no public MFA bypass or disable endpoint.
-
-Configure `FRONTEND_URL` to the actual frontend origin so reset links open the SPA. Configure an actual SMTP transport using `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM_ADDRESS`. Password reset is unavailable until delivery is configured; no reset token is returned through the API or logged by the supplied recovery endpoint. Tests intercept notifications and send no external email. Verify actual delivery before launch.
-
-After upgrading an existing foundation checkout, run `php artisan migrate --seed` so the new settings/security tables and permissions are installed. Existing sessions without a session version must sign in again. The first owner is not recreated.
-
-## Browser tests
-
-`frontend/e2e/foundation.spec.ts` exercises the real Laravel API through Chromium. The dedicated CI job provisions a **separate disposable PostgreSQL database ending `_e2e`**, migrates/seeds only roles and permissions, and runs the gated `backend/tests/Support/browser-owner.php` fixture before `npm run test:e2e`. This fixture intentionally fails against ordinary development/production database names.
-
-To reproduce on a permitted host, point backend test environment variables at a fresh `_e2e` database, set `APP_ENV=testing`, run migrations/seeding and that fixture, then run `npx playwright install chromium` and `npm run test:e2e` in `frontend`. The runner starts backend port 8000 and frontend port 5173 itself. Do not point the fixture or browser test at real business data. Local test discovery passes; execution was attempted but sandbox HTTP-listener restrictions stopped the backend before browser tests began. PostgreSQL and browser CI are configured but have not been run remotely.
-
-## Docker development evaluation
+For full PostgreSQL and browser verification, use an admin role allowed to create disposable databases:
 
 ```sh
-cp .env.example .env
+PGHOST=127.0.0.1 PGPORT=5432 PGUSER=your-test-admin \
+  /opt/homebrew/opt/php@8.5/bin/php scripts/verify-local.php --browser
 ```
 
-Set a random `POSTGRES_PASSWORD`, and set `APP_KEY` to a fresh `base64:` Laravel application key (generate with `php artisan key:generate --show` inside `backend`). Then:
+Provide any password through environment secrets, not committed command files. The helper uses random `_test` and `_e2e` databases, the current PHP binary, and separate ports 5188/8188; it cleans up only databases it created. Tests reject application database names. Do not run tests or `migrate:fresh` against `hides_erp`.
 
-```sh
-docker compose up --build -d
-docker compose exec backend php artisan migrate --seed --force
-docker compose exec backend php artisan hides:owner owner@your-company.com
-```
+## Launch and documentation
 
-Open **http://localhost:8080**. Database storage persists in a named volume; PostgreSQL is not exposed on a host port. Do not remove volumes to upgrade. The frontend Nginx serves React and forwards `/api` to PHP-FPM on the private Compose network. Compose is an unverified deployment scaffold, not a production approval.
+See [deployment instructions](docs/DEPLOYMENT.md), [operating guide](docs/OPERATIONS_GUIDE.md), [user guide](docs/USER_GUIDE.md), [API contracts](docs/OPERATIONS_API.md), [OpenAPI](docs/openapi.json), and [current plan](DEVELOPMENT_PLAN.md).
 
-## Documentation
-
-- [Developer handoff and next steps](docs/HANDOFF.md)
-- [Architecture and ERD](docs/ARCHITECTURE.md)
-- [API reference](docs/API.md) and [OpenAPI](docs/openapi.json)
-- [User guide](docs/USER_GUIDE.md)
-- [Administration, deployment and recovery](docs/ADMINISTRATION.md)
-- [Development checklist](DEVELOPMENT_PLAN.md)
-- [Agreed operating flow](docs/OPERATING_FLOW.md)
-- [Operations user guide](docs/OPERATIONS_GUIDE.md)
-
-Business source code and records stay in this repository/database under the company's control. No external business-data service or analytics integration is enabled.
+The production hosting/domain, SMTP service and authorized reset recipient, encrypted offsite backup destination, and payroll country/bank specification are still required. No real email, production deployment or authority/WPS certification is implied.

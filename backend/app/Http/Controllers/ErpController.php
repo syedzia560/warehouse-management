@@ -38,7 +38,7 @@ class ErpController extends Controller
         if ($user->requiresMfa() && ! $user->mfa_confirmed_at) {
             return response()->json(['user' => $user, 'mfa_setup_required' => true, 'company' => null, 'role' => null, 'permissions' => [], 'accounts' => [], 'warehouses' => [], 'roles' => []]);
         }
-        if (! Schema::hasTable('payroll_line_earnings')) {
+        if (! Schema::hasTable('data_imports')) {
             return response()->json(['message' => 'Database update required. In backend run: php artisan migrate --seed. Existing records will be preserved.'], 503);
         }
         $company = $user->company_id;

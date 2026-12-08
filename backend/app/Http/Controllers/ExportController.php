@@ -10,6 +10,18 @@ use Illuminate\Support\Facades\DB;
 
 class ExportController extends Controller
 {
+    public function labelAsset(string $asset)
+    {
+        abort_unless(in_array($asset, ['labels.css', 'labels.js']), 404);
+
+        return response(file_get_contents(resource_path($asset)))->header('Content-Type', $asset === 'labels.css' ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8')->header('X-Content-Type-Options', 'nosniff');
+    }
+
+    private function labelPage(string $title, string $cards): string
+    {
+        return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.htmlspecialchars($title, ENT_QUOTES, 'UTF-8').'</title><link rel="stylesheet" href="/api/labels/assets/labels.css?v=05"><script src="/api/labels/assets/labels.js?v=05" defer></script><div class="bar"><button data-print>Print labels / Save PDF</button><label>Label paper <select data-label-size><option value="sheet">Sheet</option><option value="thermal">64 × 80 mm thermal</option></select></label></div><main class="grid">'.$cards.'</main></html>';
+    }
+
     public function labels(Request $r)
     {
         abort_unless($r->user()->canDo('operations.view'), 403);
@@ -27,7 +39,7 @@ class ExportController extends Controller
             $cards .= '<article class="card"><h2>'.$ref.'</h2><p class="meta">'.$meta.'</p>'.$svg.'<p class="code">HIDES:BATCH:'.$id.'</p></article>';
         }
 
-        return response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Batch labels ('.count($ids).')</title><style>body{font:15px sans-serif;margin:16px}.bar{margin-bottom:14px;display:flex;gap:10px;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64mm,1fr));gap:10mm}.card{border:1px solid #cbd5e1;border-radius:8px;padding:10px;text-align:center;break-inside:avoid}svg{width:46mm;height:46mm}.meta{color:#475569;margin:4px 0 8px;font-size:12px}.code{font-family:monospace;font-size:12px;margin:6px 0 0}@media print{.bar{display:none}}</style><div class="bar"><button onclick="window.print()">Print '.count($ids).' labels / Save PDF</button></div><div class="grid">'.$cards.'</div></html>')->header('Cache-Control', 'private, no-store');
+        return response($this->labelPage('Batch labels ('.count($ids).')', $cards))->header('Cache-Control', 'private, no-store');
     }
 
     public function label(Request $r, int $id)
@@ -39,7 +51,7 @@ class ExportController extends Controller
         $svg = BatchQr::svg('HIDES:BATCH:'.$id);
         $text = htmlspecialchars($b->reference, ENT_QUOTES, 'UTF-8');
 
-        return response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Batch label '.$text.'</title><style>body{font:18px sans-serif;text-align:center}svg{width:60mm;height:60mm} @media print{button{display:none}}</style><h1>'.$text.'</h1>'.$svg.'<p>HIDES:BATCH:'.$id.'</p><p>Scan in Skin stock &amp; batches</p><button onclick="window.print()">Print label / Save PDF</button></html>')->header('Cache-Control', 'private, no-store');
+        return response($this->labelPage('Batch label '.$b->reference, '<article class="card single"><h2>'.$text.'</h2>'.$svg.'<p class="code">HIDES:BATCH:'.$id.'</p></article>'))->header('Cache-Control', 'private, no-store');
     }
 
     public function report(Request $r, string $format)

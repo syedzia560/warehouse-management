@@ -1,5 +1,7 @@
 # Release 0.4 — operating controls
 
+Historical release notes. Current scope/evidence is in README.md, HANDOFF.md, DEVELOPMENT_PLAN.md and DEPLOYMENT.md; do not treat the original sandbox status below as the current upgrade status.
+
 Source implements partial GRNs; approved skin and consumable counts, losses and supplier returns; supplier invoice matching, payments, credits and refunds; inspected customer returns and currency-aware refunds; container reservation cancellation; private shipment files and verified-document dispatch gates; payroll aggregation, deductions and payslip registers; PDF/XLSX exports; QR labels; device drafts; operational alerts; and backup/verification commands.
 
 Each container still belongs to one warehouse. Source postings remain append-only, and costs are not duplicated by invoice matching, payroll preparation or settlement.

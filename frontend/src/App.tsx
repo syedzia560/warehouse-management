@@ -1,3 +1,5 @@
+import { SimpleWorkspace, simpleTitles } from "./SimpleWorkspace";
+import { DataImports } from "./DataImports";
 import { Controls, controlPages } from "./Controls";
 import { OperationsPage, WarehouseProfit, operationPages } from "./Operations";
 import { Login } from "./Auth";
@@ -11,7 +13,13 @@ import {
   MasterSettings,
   WorkspaceTools,
 } from "./Foundation";
-import { useState, useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   LayoutDashboard,
   Warehouse,
@@ -48,9 +56,6 @@ import {
   Building2,
   CheckCircle2,
   AlertCircle,
-  QrCode,
-  Camera,
-  CameraOff,
 } from "lucide-react";
 import { api, ApiError, money, date, today, type Row } from "./api";
 const iconSize = 18;
@@ -409,66 +414,6 @@ export default function App() {
   );
   const [revision, setRevision] = useState(0);
   const [toast, setToast] = useState("");
-  const [scanOpen, setScanOpen] = useState(false);
-  const [scanInput, setScanInput] = useState("");
-  const [scanError, setScanError] = useState("");
-  const [scanBusy, setScanBusy] = useState(false);
-  const [scannedBatch, setScannedBatch] = useState<Row | null>(null);
-  const openScannedBatch = async (raw: string) => {
-    const match = /^HIDES:BATCH:([0-9]+)$/.exec(raw.trim());
-    if (!match) {
-      setScanError("Scan or enter a valid HIDES:BATCH:<id> label.");
-      return;
-    }
-    setScanBusy(true);
-    setScanError("");
-    try {
-      const batch = await api<Row>("/ops/batches/" + match[1]);
-      setScanOpen(false);
-      setScanInput("");
-      setScannedBatch(batch);
-    } catch (e) {
-      setScanError((e as Error).message);
-      setToast((e as Error).message);
-    } finally {
-      setScanBusy(false);
-    }
-  };
-  useEffect(() => {
-    if (!context?.company || !context.permissions.includes("operations.view")) {
-      return;
-    }
-    let buffer = "";
-    let lastTime = 0;
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (document.querySelector('[role="dialog"]')) return;
-      const now = Date.now();
-      if (now - lastTime > 120) buffer = "";
-      lastTime = now;
-      if (e.key === "Enter") {
-        if (/^HIDES:BATCH:[0-9]+$/.test(buffer.trim())) {
-          e.preventDefault();
-          void openScannedBatch(buffer.trim());
-        }
-        buffer = "";
-        return;
-      }
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        buffer += e.key;
-        if (buffer.length > 40) buffer = "";
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [context]);
   const load = async () => {
     try {
       await api("/session");
@@ -574,98 +519,23 @@ export default function App() {
     permission === "self" || context.permissions.includes(permission);
   const groups = [
     {
-      label: "OVERVIEW",
-      items: [["dashboard", "Dashboard", LayoutDashboard, "dashboard.view"]],
-    },
-    {
-      label: "WAREHOUSE OPERATIONS",
-      items: Object.entries(operationPages)
-        .filter(
-          ([key]) =>
-            ![
-              "employees",
-              "work",
-              "employee-payments",
-              "attendance",
-              "leave",
-            ].includes(key),
-        )
-        .map(([key, c]) => [
-          "ops-" + key,
-          c.title,
-          key === "warehouses"
-            ? Warehouse
-            : key === "trips"
-              ? Truck
-              : key === "containers"
-                ? Package
-                : BookOpen,
-          c.permission,
-        ]),
-    },
-    {
-      label: "EMPLOYEES & LABOUR",
-      items: Object.entries(operationPages)
-        .filter(([key]) =>
-          [
-            "employees",
-            "work",
-            "employee-payments",
-            "attendance",
-            "leave",
-          ].includes(key),
-        )
-        .map(([key, c]) => ["ops-" + key, c.title, Users, c.permission]),
-    },
-    {
-      label: "STOCK, PAYMENTS & DOCUMENTS",
-      items: Object.entries(controlPages).map(([key, c]) => [
-        "control-" + key,
-        c.title,
-        BookOpen,
-        c.permission,
-      ]),
-    },
-    {
-      label: "BUSINESS DIRECTORY",
+      label: "DAILY RECORDS",
       items: [
-        ["suppliers", "Slaughterhouses & suppliers", Building2, "masters.view"],
-        ["customers", "Customers", Users, "masters.view"],
-        ["vehicles", "Company vehicles", Truck, "masters.view"],
-        ["locations", "Warehouse locations", MapPin, "masters.view"],
-        ["species", "Animal species", Tags, "masters.view"],
+        ["dashboard", "Overview", LayoutDashboard, "dashboard.view"],
+        ["simple-stock", "Stock", Package, "operations.view"],
+        ["simple-deliveries", "Deliveries", Truck, "operations.view"],
+        ["simple-expenses", "Expenses", Receipt, "finance.view"],
+        ["simple-salaries", "Salaries", Users, "hr.view"],
+        ["simple-reports", "Financial summary", Wallet, "finance.view"],
       ],
     },
     {
-      label: "FINANCE & ACCOUNTING",
-      items: [
-        ["capital", "Owner capital", Landmark, "company.manage"],
-        ["accounts", "Chart of accounts", BookOpen, "finance.view"],
-        ["journals", "General ledger", FileClock, "finance.view"],
-        ["expenses", "Expenses", Receipt, "finance.view"],
-        ["reports", "Trial balance", Scale, "finance.view"],
-        [
-          "warehouse-profit",
-          "Warehouse profit & reconciliation",
-          Scale,
-          "finance.view",
-        ],
-        ["periods", "Period locks", LockKeyhole, "periods.manage"],
-      ],
-    },
-    {
-      label: "ADMINISTRATION",
-      items: [
-        ["users", "Users & roles", ShieldCheck, "users.manage"],
-        ["audit", "Audit log", FileClock, "audit.view"],
-        ["roles", "Custom roles", ShieldCheck, "roles.manage"],
-        ["settings", "Company settings", Settings2, "company.manage"],
-        ["masters", "Master data", Tags, "masters.view"],
-        ["security", "Security", LockKeyhole, "self"],
-      ],
+      label: "MANAGE",
+      items: [["simple-settings", "Settings", Settings2, "self"]],
     },
   ];
   const activeTitle =
+    simpleTitles[page] ||
     (page.startsWith("control-")
       ? controlPages[page.slice(8)]?.title
       : page.startsWith("ops-")
@@ -676,6 +546,7 @@ export default function App() {
     masters[page]?.title ||
     (
       {
+        imports: "Data imports",
         dashboard: "Dashboard",
         capital: "Owner capital",
         journals: "General ledger",
@@ -771,9 +642,9 @@ export default function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="foundation-badge">
-            <span className="live-dot" /> Operations release <span>0.4</span>
+            <span className="live-dot" /> Daily records
           </div>
-          <p>Collections → Processing → Batches → Containers</p>
+          <p>Expenses · Stock · Salaries</p>
           <button
             className="profile"
             onClick={async () => {
@@ -836,26 +707,6 @@ export default function App() {
                 {context.warehouses[0]?.name ?? "Warehouse"}
               </span>
             )}
-            <WorkspaceTools
-              revision={revision}
-              context={context}
-              navigate={navigate}
-              launch={launch}
-            />
-            {can("operations.view") && (
-              <button
-                className="icon-btn"
-                aria-label="Scan batch QR"
-                title="Scan or enter batch QR label"
-                onClick={() => {
-                  setScanError("");
-                  setScanInput("");
-                  setScanOpen(true);
-                }}
-              >
-                <QrCode size={19} />
-              </button>
-            )}
             <span className="timezone">Asia/Dubai</span>
             <span className="connection">
               <span className="live-dot" /> Connected
@@ -873,7 +724,16 @@ export default function App() {
           </div>
         </header>
         <main className="content" id="main-content" key={page + searchTerm}>
-          {page.startsWith("control-") ? (
+          {simpleTitles[page] ? (
+            <SimpleWorkspace
+              page={page}
+              context={context}
+              warehouse={activeWarehouse}
+              revision={revision}
+              changed={success}
+              navigate={navigate}
+            />
+          ) : page.startsWith("control-") ? (
             <Controls
               resource={page.slice(8)}
               context={context}
@@ -897,6 +757,8 @@ export default function App() {
               revision={revision}
               activeWarehouse={activeWarehouse}
             />
+          ) : page === "imports" && context.is_super_admin ? (
+            <DataImports context={context} changed={success} />
           ) : page === "security" ? (
             <SecuritySettings />
           ) : page === "users" ? (
@@ -930,19 +792,11 @@ export default function App() {
         <nav className="mobile-bottom-nav" aria-label="Quick navigation">
           {[
             ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
-            ...(can("operations.view")
-              ? [
-                  ["ops-trips", "Trips", Truck, "operations.view"],
-                  ["ops-batches", "Stock", Package, "operations.view"],
-                  ["ops-containers", "Containers", Warehouse, "operations.view"],
-                ]
-              : can("finance.view")
-                ? [
-                    ["journals", "Ledger", FileClock, "finance.view"],
-                    ["warehouse-profit", "Profit", Scale, "finance.view"],
-                  ]
-                : []),
+            ["simple-stock", "Stock", Package, "operations.view"],
+            ["simple-expenses", "Expenses", Receipt, "finance.view"],
+            ["simple-salaries", "Salaries", Users, "hr.view"],
           ]
+            .filter((item) => can(item[3] as string))
             .slice(0, 4)
             .map(([id, labelText, Icon]) => {
               const IconComp = Icon as typeof LayoutDashboard;
@@ -972,278 +826,12 @@ export default function App() {
           </span>
         </footer>
       </div>
-      {scanOpen && (
-        <Modal title="Scan batch QR label" onClose={() => setScanOpen(false)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void openScannedBatch(scanInput);
-            }}
-          >
-            <div className="modal-body">
-              <CameraQrScanner
-                onDetected={(value) => void openScannedBatch(value)}
-              />
-              <FieldInput
-                field={{
-                  key: "scan",
-                  label: "Batch QR code (e.g. HIDES:BATCH:123)",
-                  required: true,
-                }}
-                value={scanInput}
-                onChange={setScanInput}
-              />
-              {scanError && (
-                <div className="error" role="alert">
-                  {scanError}
-                </div>
-              )}
-            </div>
-            <footer>
-              <Button secondary onClick={() => setScanOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={scanBusy}>
-                {scanBusy ? "Loading…" : "Open batch"}
-              </Button>
-            </footer>
-          </form>
-        </Modal>
-      )}
-      {scannedBatch && (
-        <Modal
-          title={scannedBatch.reference + " · Quick actions"}
-          onClose={() => setScannedBatch(null)}
-        >
-          <div className="modal-body">
-            <dl className="operation-summary">
-              <div>
-                <dt>Warehouse</dt>
-                <dd>{scannedBatch.warehouse}</dd>
-              </div>
-              <div>
-                <dt>Species &amp; grade</dt>
-                <dd>
-                  {scannedBatch.species}
-                  {scannedBatch.grade ? " · " + scannedBatch.grade : ""}
-                </dd>
-              </div>
-              <div>
-                <dt>Condition</dt>
-                <dd>{scannedBatch.status}</dd>
-              </div>
-              <div>
-                <dt>Available stock</dt>
-                <dd>
-                  {scannedBatch.available_pieces} pcs ·{" "}
-                  {scannedBatch.available_kg} kg
-                </dd>
-              </div>
-            </dl>
-            <div className="scan-actions">
-              {scannedBatch.status === "raw" &&
-                Number(scannedBatch.available_pieces) > 0 &&
-                can("operations.manage") && (
-                  <Button
-                    onClick={() => {
-                      const b = scannedBatch;
-                      setScannedBatch(null);
-                      launch({
-                        page: "ops-processing",
-                        preset: {
-                          warehouse_id: b.warehouse_id,
-                          inputs: [
-                            {
-                              batch_id: b.id,
-                              pieces: String(b.available_pieces),
-                              weight_kg: String(b.available_kg),
-                            },
-                          ],
-                        },
-                      });
-                    }}
-                  >
-                    Start processing
-                  </Button>
-                )}
-              {scannedBatch.status === "preserved" &&
-                Number(scannedBatch.available_pieces) > 0 &&
-                can("finance.post") &&
-                can("shipments.manage") && (
-                  <Button
-                    onClick={() => {
-                      const b = scannedBatch;
-                      setScannedBatch(null);
-                      launch({
-                        page: "ops-containers",
-                        preset: {
-                          warehouse_id: b.warehouse_id,
-                          items: [
-                            {
-                              batch_id: b.id,
-                              pieces: String(b.available_pieces),
-                              weight_kg: String(b.available_kg),
-                            },
-                          ],
-                        },
-                      });
-                    }}
-                  >
-                    Ship in container
-                  </Button>
-                )}
-              {context.warehouses.length > 1 &&
-                Number(scannedBatch.available_pieces) > 0 &&
-                can("operations.manage") && (
-                  <Button
-                    secondary
-                    onClick={() => {
-                      const b = scannedBatch;
-                      setScannedBatch(null);
-                      launch({
-                        page: "ops-transfers",
-                        preset: {
-                          warehouse_id: b.warehouse_id,
-                          batch_id: b.id,
-                          pieces: String(b.available_pieces),
-                          weight_kg: String(b.available_kg),
-                        },
-                      });
-                    }}
-                  >
-                    Transfer warehouse
-                  </Button>
-                )}
-              <a
-                className="button secondary"
-                target="_blank"
-                rel="noreferrer"
-                href={"/api/batch-labels/" + scannedBatch.id}
-              >
-                Print QR label
-              </a>
-              <Button
-                secondary
-                onClick={() => {
-                  const b = scannedBatch;
-                  setScannedBatch(null);
-                  launch({ page: "ops-batches", action: "view", row: b });
-                }}
-              >
-                Full history
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
       {toast && (
         <div role="status" className="toast">
           <CheckCircle2 size={18} />
           {toast}
         </div>
       )}
-    </div>
-  );
-}
-function CameraQrScanner({
-  onDetected,
-}: {
-  onDetected: (value: string) => void;
-}) {
-  const [active, setActive] = useState(false);
-  const [camError, setCamError] = useState("");
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const stopAll = () => {
-      if (timer) clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-      if (videoRef.current) videoRef.current.srcObject = null;
-    };
-
-    (async () => {
-      try {
-        const Detector = (window as unknown as { BarcodeDetector?: any })
-          .BarcodeDetector;
-        if (!Detector) {
-          throw new Error(
-            "Live camera QR decoding is not supported in this browser. Type the label or use a handheld scanner.",
-          );
-        }
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error(
-            "Camera access requires HTTPS or localhost. Type the label or use a handheld scanner.",
-          );
-        }
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-        });
-        if (cancelled) {
-          stopAll();
-          return;
-        }
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
-        const detector = new Detector({ formats: ["qr_code"] });
-        timer = setInterval(async () => {
-          if (cancelled || !videoRef.current || videoRef.current.readyState < 2)
-            return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            const hit = codes.find((c: { rawValue?: string }) =>
-              /^HIDES:BATCH:[0-9]+$/.test(String(c.rawValue ?? "").trim()),
-            );
-            if (hit) {
-              stopAll();
-              setActive(false);
-              onDetected(String(hit.rawValue).trim());
-            }
-          } catch {
-            // Ignore transient frame decode errors while camera focuses.
-          }
-        }, 250);
-      } catch (err) {
-        if (!cancelled) {
-          setCamError((err as Error).message);
-          setActive(false);
-        }
-        stopAll();
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      stopAll();
-    };
-  }, [active]);
-
-  return (
-    <div className="qr-camera-wrap">
-      <div className="drawer-actions">
-        <Button
-          secondary
-          onClick={() => {
-            setCamError("");
-            setActive((a) => !a);
-          }}
-        >
-          {active ? <CameraOff size={16} /> : <Camera size={16} />}
-          {active ? "Stop camera" : "Start camera scan"}
-        </Button>
-      </div>
-      {active && (
-        <div className="qr-camera-box">
-          <video ref={videoRef} className="qr-video" playsInline muted />
-          <div className="qr-reticle" aria-hidden="true" />
-        </div>
-      )}
-      {camError && <p className="muted">{camError}</p>}
     </div>
   );
 }
@@ -1264,7 +852,10 @@ function Dashboard({
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api("/dashboard" + (activeWarehouse ? "?warehouse_id=" + activeWarehouse : ""))
+    api(
+      "/dashboard" +
+        (activeWarehouse ? "?warehouse_id=" + activeWarehouse : ""),
+    )
       .then(setData)
       .catch((e) => setError(e.message));
   }, [revision, activeWarehouse]);
@@ -1435,7 +1026,8 @@ function Dashboard({
             <h2>Build your business on a clear foundation.</h2>
             <p>
               Start with your investment, add your business partners,
-              <br className="desktop" /> and keep every financial entry connected.
+              <br className="desktop" /> and keep every financial entry
+              connected.
             </p>
             <div>
               {can("company.manage") && (
@@ -1487,7 +1079,8 @@ function Dashboard({
                       <div>
                         <strong>{t.reference}</strong>
                         <small>
-                          {t.warehouse} · {t.driver ?? "Driver"} · {t.pickups_count} pickups
+                          {t.warehouse} · {t.driver ?? "Driver"} ·{" "}
+                          {t.pickups_count} pickups
                         </small>
                       </div>
                       {can("operations.approve") && (

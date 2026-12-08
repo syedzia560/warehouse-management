@@ -12,7 +12,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-  backend:
+  backend: &backend-runtime
     build: ./backend
     environment:
       APP_NAME: HIDES ERP
@@ -41,12 +41,22 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
       MAIL_FROM_NAME: HIDES ERP
+      OPERATIONS_BACKUP_ENABLED: ${OPERATIONS_BACKUP_ENABLED:-false}
       LOG_CHANNEL: stderr
     volumes:
       - private_storage:/var/www/html/storage
     depends_on:
       db:
         condition: service_healthy
+  scheduler:
+    <<: *backend-runtime
+    command: ["php", "artisan", "schedule:work", "--no-interaction"]
+    restart: unless-stopped
+  worker:
+    <<: *backend-runtime
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=90"]
+    restart: unless-stopped
+    stop_grace_period: 120s
   frontend:
     build: ./frontend
     ports:

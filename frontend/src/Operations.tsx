@@ -1204,7 +1204,8 @@ function OperationForm({
         );
         if (
           picked &&
-          (!f.revenue || (prev && String(f.revenue) === String(prev.unallocated)))
+          (!f.revenue ||
+            (prev && String(f.revenue) === String(prev.unallocated)))
         ) {
           next.revenue = String(picked.unallocated);
         }
@@ -1397,7 +1398,13 @@ function OperationForm({
     ];
   else if (resource === "employee-rates")
     fields = [
-      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
+      f(
+        "employee_id",
+        "Employee",
+        "select",
+        true,
+        opts("employees", "name", true),
+      ),
       f("job_type", "Job type"),
       f("basis", "Payment basis", "select", true, basisOptions),
       f("rate", "Agreed rate (AED)", "amount"),
@@ -1406,7 +1413,13 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("driver_id", "Driver employee", "select", true, opts("drivers", "name", true)),
+      f(
+        "driver_id",
+        "Driver employee",
+        "select",
+        true,
+        opts("drivers", "name", true),
+      ),
       f(
         "vehicle_id",
         "Vehicle",
@@ -1479,7 +1492,13 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
+      f(
+        "employee_id",
+        "Employee",
+        "select",
+        true,
+        opts("employees", "name", true),
+      ),
       f("job_type", "Job type"),
       f("basis", "Payment basis", "select", true, basisOptions),
       f("quantity", "Units worked", "weight"),
@@ -1497,7 +1516,13 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
+      f(
+        "employee_id",
+        "Employee",
+        "select",
+        true,
+        opts("employees", "name", true),
+      ),
       f("kind", "Transaction type", "select", true, [
         { value: "wages", label: "Pay accrued wages" },
         { value: "advance", label: "Give employee advance" },
@@ -1515,7 +1540,13 @@ function OperationForm({
     fields = [
       w,
       when,
-      f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
+      f(
+        "employee_id",
+        "Employee",
+        "select",
+        true,
+        opts("employees", "name", true),
+      ),
       f("hours", "Hours worked", "amount"),
       f("notes", "Notes", "text", false),
     ];
@@ -1537,7 +1568,13 @@ function OperationForm({
       : [
           w,
           when,
-          f("employee_id", "Employee", "select", true, opts("employees", "name", true)),
+          f(
+            "employee_id",
+            "Employee",
+            "select",
+            true,
+            opts("employees", "name", true),
+          ),
           f("kind", "Leave type"),
           f("starts_on", "Leave starts", "date"),
           f("ends_on", "Leave ends", "date"),
@@ -3159,7 +3196,12 @@ function BulkSheetModal({
               />
             )}
             <FieldInput
-              field={{ key: "date", label: "Date", type: "date", required: true }}
+              field={{
+                key: "date",
+                label: "Date",
+                type: "date",
+                required: true,
+              }}
               value={entryDate}
               onChange={setEntryDate}
             />
@@ -3216,7 +3258,9 @@ function BulkSheetModal({
                               : "containers"
                         ] ?? []
                       )
-                        .filter((r: Row) => !wh || r.warehouse_id === Number(wh))
+                        .filter(
+                          (r: Row) => !wh || r.warehouse_id === Number(wh),
+                        )
                         .map((r: Row) => ({
                           value: r.id,
                           label: r.reference,
@@ -3258,6 +3302,11 @@ function BulkSheetModal({
                     </td>
                     <td>
                       <input
+                        aria-label={
+                          (mode === "attendance"
+                            ? "Hours for "
+                            : "Units for ") + e.name
+                        }
                         type="number"
                         step={mode === "attendance" ? "0.25" : "0.001"}
                         min="0"
@@ -3276,6 +3325,10 @@ function BulkSheetModal({
                         min={mode === "attendance" ? undefined : "0"}
                         placeholder={
                           mode === "attendance" ? "Optional note" : "Auto rate"
+                        }
+                        aria-label={
+                          (mode === "attendance" ? "Notes for " : "Rate for ") +
+                          e.name
                         }
                         value={rowsState[e.id]?.extra ?? ""}
                         onChange={(ev) =>
