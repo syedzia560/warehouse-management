@@ -5,6 +5,22 @@ import { Button, FieldInput, Modal } from "./ui";
 import type { Context, Field } from "./types";
 
 type Action = { kind: string; row: Row };
+const makeUuid = (): string => {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
 export function DailyAction({
   action,
   context,
@@ -33,7 +49,7 @@ export function DailyAction({
     account_id: options.funding_accounts?.[0]?.id ?? "",
   });
   const [result, setResult] = useState<Row | null>(null);
-  const [key] = useState(() => crypto.randomUUID());
+  const [key] = useState(makeUuid);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const field = (
@@ -548,6 +564,8 @@ export function DailyTools({
                         "Date",
                         "Reference / supplier",
                         "Item",
+                        "Qty",
+                        "Price / pc",
                         "Invoice",
                         "Amount AED",
                         "Due AED",
@@ -590,6 +608,12 @@ export function DailyTools({
                           </small>
                         </td>
                         <td>{r.name}</td>
+                        <td>
+                          {Number(r.quantity ?? 0) > 0
+                            ? `${r.quantity} ${r.unit}`
+                            : "—"}
+                        </td>
+                        <td>{money(r.unit_price)}</td>
                         <td>{r.invoice_reference ?? "—"}</td>
                         <td>{money(r.amount)}</td>
                         <td>{money(r.amount_due)}</td>

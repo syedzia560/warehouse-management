@@ -36,6 +36,67 @@ export const simpleTitles: Record<string, string> = {
   "simple-customer-balances": "Customer balances",
   "simple-settings": "Settings",
 };
+const SKIN_CATEGORIES = ["Goat", "Cow", "Sheep", "Camel"] as const;
+const EXPENSE_TYPES = [
+  "Warehouse",
+  "Vehicle",
+  "Driver",
+  "Fuel / Petrol",
+  "Maintenance",
+  "Salt",
+  "Salaries",
+  "Electricity",
+  "Miscellaneous",
+];
+const monthsAgo = (months: number): string => {
+  const [y, m, d] = today().split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 - months, d));
+  if (dt.getUTCDate() !== d) dt.setUTCDate(0);
+  return dt.toISOString().slice(0, 10);
+};
+const PRICE_KEY = "hides-skin-prices";
+const loadPriceMemory = (): {
+  buy: Record<string, string>;
+  sell: Record<string, string>;
+} => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PRICE_KEY) ?? "{}");
+    return { buy: parsed.buy ?? {}, sell: parsed.sell ?? {} };
+  } catch {
+    return { buy: {}, sell: {} };
+  }
+};
+const savePriceMemory = (
+  mode: "buy" | "sell",
+  category: string,
+  unitPrice: string,
+) => {
+  if (!category.trim() || !(Number(unitPrice) > 0)) return;
+  try {
+    const mem = loadPriceMemory();
+    mem[mode][category.trim().toLowerCase()] = Number(unitPrice).toFixed(2);
+    localStorage.setItem(PRICE_KEY, JSON.stringify(mem));
+  } catch {
+    // Ignore storage quota/privacy restrictions.
+  }
+};
+const normalizeExpenseBucket = (category: unknown, isEmployee?: unknown) => {
+  if (isEmployee) return "Salaries";
+  const raw = String(category ?? "").trim();
+  const lower = raw.toLowerCase();
+  if (["labour", "salary", "salaries"].includes(lower)) return "Salaries";
+  if (["fuel / petrol", "fuel", "petrol"].includes(lower)) return "Fuel / Petrol";
+  if (["maintenance", "repairs", "repair"].includes(lower))
+    return "Maintenance";
+  if (["salt", "salt & chemicals"].includes(lower)) return "Salt";
+  if (["warehouse", "rent"].includes(lower)) return "Warehouse";
+  if (["vehicle", "transport"].includes(lower)) return "Vehicle";
+  if (lower === "driver") return "Driver";
+  if (lower === "electricity") return "Electricity";
+  if (["other", "general", "miscellaneous", ""].includes(lower))
+    return "Miscellaneous";
+  return raw;
+};
 const number = (value: unknown) =>
   new Intl.NumberFormat("en", { maximumFractionDigits: 3 }).format(
     Number(value ?? 0),
@@ -88,13 +149,27 @@ export function SimpleWorkspace({
     [loading, setLoading] = useState(false),
     [dialog, setDialog] = useState<{ kind: string; row?: Row } | null>(null);
   const [from, setFrom] = useState(""),
-    [to, setTo] = useState("");
+    [to, setTo] = useState(""),
+    [preset, setPreset] = useState("all"),
+    [expenseCategory, setExpenseCategory] = useState("all"),
+    [stockSummary, setStockSummary] = useState<Row | null>(null);
   const [dailyAction, setDailyAction] = useState<{
     kind: string;
     row: Row;
   } | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<Row | null>(null);
   const [employeeHistory, setEmployeeHistory] = useState<Row | null>(null);
+  const applyPreset = (next: string) => {
+    setPreset(next);
+    if (next === "all") {
+      setFrom("");
+      setTo("");
+    } else {
+      const m = next === "1m" ? 1 : next === "2m" ? 2 : 4;
+      setFrom(monthsAgo(m));
+      setTo(today());
+    }
+  };
   const params = new URLSearchParams();
   if (warehouse) params.set("warehouse_id", warehouse);
   if (from) params.set("from", from);
@@ -106,6 +181,7 @@ export function SimpleWorkspace({
     setError("");
     setSearch("");
     setStatus("all");
+    setExpenseCategory("all");
     setLoading(true);
     const endpoint = overview
       ? "/simple/summary"
@@ -142,6 +218,13 @@ export function SimpleWorkspace({
   }, [page, warehouse, revision, query]);
   useEffect(() => {
     let active = true;
+    if (resource === "stock") {
+      api("/simple/summary" + (warehouse ? "?warehouse_id=" + warehouse : ""))
+        .then((d) => {
+          if (active) setStockSummary(d);
+        })
+        .catch(() => {});
+    }
     if (overview && can("operations.view")) {
       setRecent([]);
       api("/simple/deliveries" + query)
@@ -174,6 +257,12 @@ export function SimpleWorkspace({
   };
   const shortcuts = [
     {
+      label: "Daily pickup",
+      kind: "pickup",
+      permission: "operations.manage",
+      icon: Truck,
+    },
+    {
       label: "Add stock",
       kind: "stock",
       permission: "operations.manage",
@@ -196,6 +285,10 @@ export function SimpleWorkspace({
   const filtered = rows.filter(
     (row) =>
       JSON.stringify(row).toLowerCase().includes(search.toLowerCase()) &&
+      (resource !== "expenses" ||
+        expenseCategory === "all" ||
+        normalizeExpenseBucket(row.category, row.employee_id) ===
+          expenseCategory) &&
       (status === "all" ||
         (resource === "stock"
           ? status === "available"
@@ -285,7 +378,10 @@ export function SimpleWorkspace({
             )}
           {resource === "stock" && can("operations.manage") && (
             <>
-              <Button onClick={() => action("stock")}>
+              <Button onClick={() => action("pickup")}>
+                <Truck size={16} /> Daily pickup
+              </Button>
+              <Button secondary onClick={() => action("stock")}>
                 <Plus size={16} /> Add stock
               </Button>
               <Button secondary onClick={() => action("delivery")}>
@@ -324,12 +420,32 @@ export function SimpleWorkspace({
       </div>
       {["deliveries", "expenses", "salaries", "reports"].includes(resource) && (
         <div className="daily-filters">
+          <div className="period-presets" role="group" aria-label="Period range">
+            {[
+              ["1m", "1 month"],
+              ["2m", "2 months"],
+              ["4m", "4 months"],
+              ["all", "All time"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={preset === id ? "selected" : ""}
+                onClick={() => applyPreset(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <label>
             From
             <input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {
+                setPreset("");
+                setFrom(e.target.value);
+              }}
             />
           </label>
           <label>
@@ -338,7 +454,10 @@ export function SimpleWorkspace({
               type="date"
               min={from || undefined}
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => {
+                setPreset("");
+                setTo(e.target.value);
+              }}
             />
           </label>
           {resource === "salaries" && (
@@ -543,11 +662,263 @@ export function SimpleWorkspace({
               </div>
             </section>
           )}
-          {page === "simple-reports" && can("finance.export") && (
-            <p>
-              <a href={"/api/exports/report/pdf" + query}>Download PDF</a> ·{" "}
-              <a href={"/api/exports/report/xlsx" + query}>Download Excel</a>
-            </p>
+          {page === "simple-reports" && (
+            <>
+              {(summary.category_breakdown?.length ?? 0) > 0 && (
+                <section className="panel summary-section">
+                  <h2>Skin categories — purchase vs. sale & profit</h2>
+                  <p>
+                    Purchase cost per category stays separate from export / sale
+                    pricing so margin is clear per category.
+                  </p>
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Category</th>
+                          <th>Purchased</th>
+                          {summary.finance && <th>Avg buy AED</th>}
+                          {summary.finance && <th>Purchase AED</th>}
+                          <th>Shipped / out</th>
+                          {summary.finance && <th>Avg sale AED</th>}
+                          {summary.finance && <th>Sales AED</th>}
+                          {summary.finance && <th>COGS AED</th>}
+                          {summary.finance && <th>Gross profit AED</th>}
+                          <th>On hand</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.category_breakdown.map((cat: Row) => (
+                          <tr key={cat.name}>
+                            <td>
+                              <strong>{cat.name}</strong>
+                            </td>
+                            <td>
+                              {number(cat.pieces_in)} {unit(cat.unit)}
+                            </td>
+                            {summary.finance && (
+                              <td>{money(cat.avg_purchase_price)}</td>
+                            )}
+                            {summary.finance && (
+                              <td>{money(cat.purchase_total)}</td>
+                            )}
+                            <td>
+                              {number(cat.pieces_out)} {unit(cat.unit)}
+                            </td>
+                            {summary.finance && (
+                              <td>{money(cat.avg_sale_price)}</td>
+                            )}
+                            {summary.finance && <td>{money(cat.sales_total)}</td>}
+                            {summary.finance && <td>{money(cat.cogs)}</td>}
+                            {summary.finance && (
+                              <td>
+                                <strong>{money(cat.gross_profit)}</strong>
+                              </td>
+                            )}
+                            <td>
+                              {number(cat.on_hand)} {unit(cat.unit)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      {summary.finance && (
+                        <tfoot>
+                          <tr>
+                            <td>
+                              <strong>Combined total</strong>
+                            </td>
+                            <td>
+                              {number(
+                                summary.category_breakdown.reduce(
+                                  (a: number, c: Row) =>
+                                    a + Number(c.pieces_in ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td>—</td>
+                            <td>
+                              {money(
+                                summary.category_breakdown.reduce(
+                                  (a: number, c: Row) =>
+                                    a + Number(c.purchase_total ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td>
+                              {number(
+                                summary.category_breakdown.reduce(
+                                  (a: number, c: Row) =>
+                                    a + Number(c.pieces_out ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td>—</td>
+                            <td>
+                              {money(
+                                summary.category_breakdown.reduce(
+                                  (a: number, c: Row) =>
+                                    a + Number(c.sales_total ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td>
+                              {money(
+                                summary.category_breakdown.reduce(
+                                  (a: number, c: Row) => a + Number(c.cogs ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td>
+                              <strong>
+                                {money(
+                                  summary.category_breakdown.reduce(
+                                    (a: number, c: Row) =>
+                                      a + Number(c.gross_profit ?? 0),
+                                    0,
+                                  ),
+                                )}
+                              </strong>
+                            </td>
+                            <td>
+                              {number(
+                                summary.category_breakdown.reduce(
+                                  (a: number, c: Row) =>
+                                    a + Number(c.on_hand ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      )}
+                    </table>
+                  </div>
+                </section>
+              )}
+              {(summary.expense_breakdown?.length ?? 0) > 0 && (
+                <section className="panel summary-section">
+                  <h2>Operational expenses by type (combined)</h2>
+                  <p>
+                    Combined operational spending across warehouse, vehicle,
+                    driver, fuel/petrol, maintenance, salt, salaries and other
+                    costs.
+                  </p>
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Expense type</th>
+                          <th>Entries</th>
+                          <th>Total AED</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.expense_breakdown.map((exp: Row) => (
+                          <tr key={exp.category}>
+                            <td>
+                              <strong>{exp.category}</strong>
+                            </td>
+                            <td>{exp.count}</td>
+                            <td>{money(exp.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td>
+                            <strong>Combined expenses total</strong>
+                          </td>
+                          <td>
+                            {summary.expense_breakdown.reduce(
+                              (a: number, e: Row) => a + Number(e.count ?? 0),
+                              0,
+                            )}
+                          </td>
+                          <td>
+                            <strong>{money(summary.expense_total)}</strong>
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </section>
+              )}
+              {(summary.facility_breakdown?.length ?? 0) > 0 && (
+                <section className="panel summary-section">
+                  <h2>Pickups by slaughterhouse / facility</h2>
+                  <p>
+                    Skins collected in the selected period grouped by originating
+                    facility.
+                  </p>
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Facility</th>
+                          <th>Pickups</th>
+                          <th>Goat</th>
+                          <th>Cow</th>
+                          <th>Sheep</th>
+                          <th>Camel</th>
+                          <th>Total pieces</th>
+                          {summary.finance && <th>Purchase AED</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.facility_breakdown.map((fac: Row) => (
+                          <tr key={fac.supplier_id ?? fac.facility}>
+                            <td>
+                              <strong>{fac.facility}</strong>
+                            </td>
+                            <td>{fac.pickups_count}</td>
+                            <td>{number(fac.categories?.Goat)}</td>
+                            <td>{number(fac.categories?.Cow)}</td>
+                            <td>{number(fac.categories?.Sheep)}</td>
+                            <td>{number(fac.categories?.Camel)}</td>
+                            <td>
+                              <strong>{number(fac.pieces_in)}</strong>
+                            </td>
+                            {summary.finance && (
+                              <td>{money(fac.purchase_total)}</td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+              {can("finance.export") && (
+                <p>
+                  <a
+                    className="export-link"
+                    href={"/api/simple/export/period-summary/xlsx" + query}
+                  >
+                    Download period summary Excel
+                  </a>{" "}
+                  ·{" "}
+                  <a
+                    className="export-link"
+                    href={"/api/simple/export/period-summary/pdf" + query}
+                  >
+                    Download period summary PDF
+                  </a>{" "}
+                  ·{" "}
+                  <a href={"/api/exports/report/pdf" + query}>
+                    Full report PDF
+                  </a>{" "}
+                  ·{" "}
+                  <a href={"/api/exports/report/xlsx" + query}>
+                    Full report Excel
+                  </a>
+                </p>
+              )}
+            </>
           )}
         </>
       ) : resource === "accounting" ? (
@@ -696,112 +1067,199 @@ export function SimpleWorkspace({
           </details>
         </>
       ) : (
-        <section className="panel records-panel">
-          <div className="records-tabs">
-            <button
-              className={status === "all" ? "selected" : ""}
-              onClick={() => setStatus("all")}
-            >
-              All {resource === "stock" ? "stock" : resource}{" "}
-              <span>{rows.length}</span>
-            </button>
-            {resource === "stock" && (
-              <>
-                <button
-                  className={status === "available" ? "selected" : ""}
-                  onClick={() => setStatus("available")}
-                >
-                  In stock
-                </button>
-                <button
-                  className={status === "empty" ? "selected" : ""}
-                  onClick={() => setStatus("empty")}
-                >
-                  Out of stock
-                </button>
-              </>
+        <>
+          {resource === "stock" &&
+            (stockSummary?.category_breakdown?.length ?? 0) > 0 && (
+              <div className="skin-grid">
+                {stockSummary!.category_breakdown
+                  .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
+                  .map((cat: Row) => (
+                    <article className="panel skin-card" key={cat.name}>
+                      <header>
+                        <span>{cat.name} skins</span>
+                        <small>{number(cat.pieces_in)} in</small>
+                      </header>
+                      <strong>
+                        {number(cat.on_hand)} {unit(cat.unit)}
+                      </strong>
+                      <small>
+                        {number(cat.pieces_out)} out
+                        {can("finance.view")
+                          ? ` · Avg buy AED ${money(cat.avg_purchase_price)}`
+                          : ""}
+                      </small>
+                    </article>
+                  ))}
+              </div>
             )}
-            {resource === "deliveries" && can("finance.view") && (
-              <>
-                <button
-                  className={status === "due" ? "selected" : ""}
-                  onClick={() => setStatus("due")}
-                >
-                  Payment due
-                </button>
-                <button
-                  className={status === "paid" ? "selected" : ""}
-                  onClick={() => setStatus("paid")}
-                >
-                  Paid
-                </button>
-              </>
-            )}
-          </div>
-          <div className="table-toolbar">
-            <Search size={17} />
+          {resource === "expenses" &&
+            (() => {
+              const totals: Record<string, number> = {};
+              let grand = 0;
+              for (const r of rows) {
+                if (r.cancelled) continue;
+                const bucket = normalizeExpenseBucket(
+                  r.category,
+                  r.employee_id,
+                );
+                totals[bucket] = (totals[bucket] ?? 0) + Number(r.amount ?? 0);
+                grand += Number(r.amount ?? 0);
+              }
+              const keys = [
+                ...new Set([
+                  "Warehouse",
+                  "Vehicle",
+                  "Driver",
+                  "Fuel / Petrol",
+                  "Maintenance",
+                  "Salt",
+                  "Salaries",
+                  "Miscellaneous",
+                  ...Object.keys(totals),
+                ]),
+              ].filter((k) => (totals[k] ?? 0) > 0);
+              return keys.length ? (
+                <div className="expense-chips">
+                  {keys.map((k) => (
+                    <div className="expense-chip" key={k}>
+                      <span>{k}</span>
+                      <strong>AED {money(totals[k])}</strong>
+                    </div>
+                  ))}
+                  <div className="expense-chip">
+                    <span>Combined expenses</span>
+                    <strong>AED {money(grand)}</strong>
+                  </div>
+                </div>
+              ) : null;
+            })()}
+          <section className="panel records-panel">
+            <div className="records-tabs">
+              <button
+                className={status === "all" ? "selected" : ""}
+                onClick={() => setStatus("all")}
+              >
+                All {resource === "stock" ? "stock" : resource}{" "}
+                <span>{rows.length}</span>
+              </button>
+              {resource === "stock" && (
+                <>
+                  <button
+                    className={status === "available" ? "selected" : ""}
+                    onClick={() => setStatus("available")}
+                  >
+                    In stock
+                  </button>
+                  <button
+                    className={status === "empty" ? "selected" : ""}
+                    onClick={() => setStatus("empty")}
+                  >
+                    Out of stock
+                  </button>
+                </>
+              )}
+              {resource === "deliveries" && can("finance.view") && (
+                <>
+                  <button
+                    className={status === "due" ? "selected" : ""}
+                    onClick={() => setStatus("due")}
+                  >
+                    Payment due
+                  </button>
+                  <button
+                    className={status === "paid" ? "selected" : ""}
+                    onClick={() => setStatus("paid")}
+                  >
+                    Paid
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="table-toolbar">
+              <Search size={17} />
 
-            <input
-              className="simple-search"
-              aria-label={"Search " + simpleTitles[page]}
-              placeholder="Search records…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <span className="record-count">
-              <SlidersHorizontal size={14} /> {filtered.length} records
-            </span>
-          </div>
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  {(resource === "stock"
-                    ? [
-                        "Item",
-                        "Warehouse",
-                        "Received",
-                        "Delivered",
-                        "Available",
-                        ...(can("finance.view") ? ["Value AED"] : []),
-                        "",
-                      ]
-                    : resource === "deliveries"
+              <input
+                className="simple-search"
+                aria-label={"Search " + simpleTitles[page]}
+                placeholder="Search records…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {resource === "expenses" && (
+                <select
+                  className="filter-select"
+                  aria-label="Filter expense category"
+                  value={expenseCategory}
+                  onChange={(e) => setExpenseCategory(e.target.value)}
+                >
+                  <option value="all">All expense types</option>
+                  {EXPENSE_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="record-count">
+                <SlidersHorizontal size={14} /> {filtered.length} records
+              </span>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {(resource === "stock"
                       ? [
-                          "Date",
-                          "Reference",
+                          "Item",
                           "Warehouse",
-                          "Delivered to",
-                          "Stock",
-                          ...(can("finance.view")
-                            ? ["Sale AED", "Due AED"]
-                            : []),
+                          "Received",
+                          "Delivered",
+                          "Available",
+                          ...(can("finance.view") ? ["Value AED"] : []),
                           "",
                         ]
-                      : resource === "expenses"
+                      : resource === "deliveries"
                         ? [
                             "Date",
-                            "Category",
-                            "Description",
+                            "Reference",
                             "Warehouse",
-                            "Amount AED",
-                            "Status",
+                            "Delivered to",
+                            "Stock",
+                            ...(can("finance.view")
+                              ? [
+                                  "Sale / pc",
+                                  "Cost AED",
+                                  "Sale AED",
+                                  "Profit AED",
+                                  "Due AED",
+                                ]
+                              : []),
                             "",
                           ]
-                        : [
-                            "Employee",
-                            "Warehouse",
-                            "Pay rate AED",
-                            "Salary paid AED",
-                            "Still due AED",
-                            "Advances AED",
-                            "",
-                          ]
-                  ).map((h, i) => (
-                    <th key={i}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
+                        : resource === "expenses"
+                          ? [
+                              "Date",
+                              "Category",
+                              "Description",
+                              "Warehouse",
+                              "Amount AED",
+                              "Status",
+                              "",
+                            ]
+                          : [
+                              "Employee",
+                              "Warehouse",
+                              "Pay rate AED",
+                              "Salary paid AED",
+                              "Still due AED",
+                              "Advances AED",
+                              "",
+                            ]
+                    ).map((h, i) => (
+                      <th key={i}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
               <tbody>
                 {filtered.map((r, index) => (
                   <tr
@@ -894,10 +1352,25 @@ export function SimpleWorkspace({
                         {can("finance.view") && (
                           <>
                             <td>
+                              {r.unit_sale_price == null
+                                ? "—"
+                                : money(r.unit_sale_price)}
+                            </td>
+                            <td>
+                              {r.net_stock_cost == null
+                                ? "—"
+                                : money(r.net_stock_cost)}
+                            </td>
+                            <td>
                               {r.currency && r.currency !== "AED"
                                 ? r.currency + " "
                                 : ""}
                               {money(r.sale_amount)}
+                            </td>
+                            <td>
+                              {r.gross_profit == null
+                                ? "—"
+                                : money(r.gross_profit)}
                             </td>
                             <td>
                               {r.amount_due == null ? "—" : money(r.amount_due)}
@@ -1012,13 +1485,14 @@ export function SimpleWorkspace({
                 ))}
               </tbody>
             </table>
-            {!filtered.length && (
-              <p className="simple-loading">
-                No records yet. Add your first entry to get started.
-              </p>
-            )}
-          </div>
-        </section>
+              {!filtered.length && (
+                <p className="simple-loading">
+                  No records yet. Add your first entry to get started.
+                </p>
+              )}
+            </div>
+          </section>
+        </>
       )}
       {paymentHistory && (
         <PaymentHistory
@@ -1051,21 +1525,34 @@ export function SimpleWorkspace({
           }}
         />
       )}
-      {dialog && options && (
-        <SimpleForm
-          kind={dialog.kind}
-          row={dialog.row}
-          context={context}
-          warehouse={warehouse}
-          options={options}
-          stock={stock}
-          close={() => setDialog(null)}
-          saved={() => {
-            setDialog(null);
-            changed("Record saved.");
-          }}
-        />
-      )}
+      {dialog &&
+        options &&
+        (dialog.kind === "pickup" ? (
+          <DailyPickupModal
+            context={context}
+            warehouse={warehouse}
+            options={options}
+            close={() => setDialog(null)}
+            saved={() => {
+              setDialog(null);
+              changed("Facility pickup recorded.");
+            }}
+          />
+        ) : (
+          <SimpleForm
+            kind={dialog.kind}
+            row={dialog.row}
+            context={context}
+            warehouse={warehouse}
+            options={options}
+            stock={stock}
+            close={() => setDialog(null)}
+            saved={() => {
+              setDialog(null);
+              changed("Record saved.");
+            }}
+          />
+        ))}
     </>
   );
 }
@@ -1156,12 +1643,14 @@ function SimpleForm({
     job_title: "Staff",
     rate: "0.00",
     employee_id: kind === "salary" ? (row?.id ?? "") : "",
-    category: "Other",
+    category: "Warehouse",
     purchase_status: "paid",
     supplier_id: "",
     customer_id: "",
     invoice_reference: "",
     due_on: today(),
+    unit_price: "",
+    sale_unit_price: "",
   });
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -1209,6 +1698,37 @@ function SimpleForm({
                   Number(s.on_hand)
                 ).toFixed(3)
               : "";
+        }
+        if (kind === "stock" && Number(next.unit_price) > 0 && Number(value) > 0) {
+          next.total_cost = (Number(next.unit_price) * Number(value)).toFixed(2);
+        }
+        if (
+          kind === "delivery" &&
+          Number(next.sale_unit_price) > 0 &&
+          Number(value) > 0
+        ) {
+          next.sale_amount = (
+            Number(next.sale_unit_price) * Number(value)
+          ).toFixed(2);
+        }
+      }
+      if (name === "unit_price") {
+        if (Number(value) > 0 && Number(next.quantity) > 0) {
+          next.total_cost = (Number(value) * Number(next.quantity)).toFixed(2);
+        }
+      }
+      if (name === "sale_unit_price") {
+        if (Number(value) > 0 && Number(next.quantity) > 0) {
+          next.sale_amount = (Number(value) * Number(next.quantity)).toFixed(2);
+        }
+      }
+      if (name === "name" && kind === "stock") {
+        const mem = loadPriceMemory().buy[value.trim().toLowerCase()];
+        if (mem && !next.unit_price) {
+          next.unit_price = mem;
+          if (Number(next.quantity) > 0) {
+            next.total_cost = (Number(mem) * Number(next.quantity)).toFixed(2);
+          }
         }
       }
       if (name === "warehouse_id") {
@@ -1282,6 +1802,12 @@ function SimpleForm({
       field("quantity", "Quantity received", "weight"),
       ...(can("finance.post")
         ? [
+            field(
+              "unit_price",
+              "Purchase price / piece (AED)",
+              "amount",
+              false,
+            ),
             field("total_cost", "Total purchase cost AED", "amount"),
             ...(form.purchase_status === "unpaid" ? [] : [funding]),
           ]
@@ -1319,6 +1845,12 @@ function SimpleForm({
       field("destination", "Delivered to / destination"),
       ...(can("finance.post")
         ? [
+            field(
+              "sale_unit_price",
+              "Sale price / piece (AED)",
+              "amount",
+              false,
+            ),
             field("sale_amount", "Sale amount AED (if applicable)", "amount"),
             field("paid", "Payment received?", "select", true, [
               { value: "yes", label: "Yes" },
@@ -1337,15 +1869,7 @@ function SimpleForm({
         "Expense category",
         "select",
         true,
-        [
-          "Rent",
-          "Electricity",
-          "Transport",
-          "Salt & chemicals",
-          "Repairs",
-          "Labour",
-          "Other",
-        ].map((s) => ({ value: s, label: s })),
+        EXPENSE_TYPES.map((s) => ({ value: s, label: s })),
       ),
       field("description", "Description"),
       field("amount", "Amount AED", "money"),
@@ -1445,6 +1969,25 @@ function SimpleForm({
       if (kind === "payment")
         url = "/simple/deliveries/" + row!.id + "/payment";
       await api(url, "POST", body);
+      if (kind === "stock" && Number(body.quantity) > 0 && Number(body.total_cost) > 0) {
+        savePriceMemory(
+          "buy",
+          String(body.name ?? ""),
+          String(Number(body.total_cost) / Number(body.quantity)),
+        );
+      }
+      if (
+        kind === "delivery" &&
+        selected &&
+        Number(body.quantity) > 0 &&
+        Number(body.sale_amount) > 0
+      ) {
+        savePriceMemory(
+          "sell",
+          String(selected.name ?? ""),
+          String(Number(body.sale_amount) / Number(body.quantity)),
+        );
+      }
       saved();
     } catch (e) {
       setError((e as Error).message);
@@ -1466,6 +2009,42 @@ function SimpleForm({
     <Modal title={title} onClose={close}>
       <form onSubmit={submit}>
         <div className="modal-body">
+          {kind === "stock" && (
+            <div
+              className="skin-category-chips"
+              role="group"
+              aria-label="Skin categories"
+            >
+              <span>Skin category:</span>
+              {SKIN_CATEGORIES.map((skin) => (
+                <button
+                  key={skin}
+                  type="button"
+                  className={
+                    String(form.name).trim().toLowerCase() ===
+                    skin.toLowerCase()
+                      ? "selected"
+                      : ""
+                  }
+                  onClick={() => {
+                    const mem = loadPriceMemory().buy[skin.toLowerCase()] ?? "";
+                    setForm((f) => ({
+                      ...f,
+                      name: skin,
+                      unit: "piece",
+                      unit_price: mem || f.unit_price,
+                      total_cost:
+                        mem && Number(f.quantity) > 0
+                          ? (Number(mem) * Number(f.quantity)).toFixed(2)
+                          : f.total_cost,
+                    }));
+                  }}
+                >
+                  {skin}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="form-grid">
             {fields.map((f) => (
               <FieldInput
@@ -1549,6 +2128,350 @@ function SimpleForm({
           </Button>
           <Button type="submit" disabled={busy}>
             {busy ? "Saving…" : "Save"}
+          </Button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
+function DailyPickupModal({
+  context,
+  warehouse,
+  options,
+  close,
+  saved,
+}: {
+  context: Context;
+  warehouse: string;
+  options: Row;
+  close: () => void;
+  saved: () => void;
+}) {
+  const can = (p: string) => context.permissions.includes(p);
+  const priceMem = loadPriceMemory().buy;
+  const [suppliers, setSuppliers] = useState<Row[]>(options.suppliers ?? []);
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const [newSupplierName, setNewSupplierName] = useState("");
+  const [supplierBusy, setSupplierBusy] = useState(false);
+  const [warehouseId, setWarehouseId] = useState(
+    String(warehouse || context.warehouses[0]?.id || ""),
+  );
+  const [pickupDate, setPickupDate] = useState(today());
+  const [supplierId, setSupplierId] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState<"paid" | "unpaid">("paid");
+  const [fundingAccountId, setFundingAccountId] = useState(
+    String(options.funding_accounts?.[0]?.id ?? ""),
+  );
+  const [invoiceRef, setInvoiceRef] = useState("");
+  const [dueOn, setDueOn] = useState(today());
+  const [lines, setLines] = useState<
+    Record<string, { quantity: string; unitPrice: string }>
+  >(() =>
+    Object.fromEntries(
+      SKIN_CATEGORIES.map((skin) => [
+        skin,
+        { quantity: "", unitPrice: priceMem[skin.toLowerCase()] ?? "" },
+      ]),
+    ),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [key] = useState(makeUuid);
+
+  const updateLine = (
+    skin: string,
+    fieldKey: "quantity" | "unitPrice",
+    val: string,
+  ) => {
+    setLines((prev) => ({
+      ...prev,
+      [skin]: { ...prev[skin], [fieldKey]: val },
+    }));
+  };
+  const lineTotal = (skin: string) => {
+    const q = Number(lines[skin]?.quantity || 0);
+    const p = Number(lines[skin]?.unitPrice || 0);
+    return q > 0 && p > 0 ? (q * p).toFixed(2) : "0.00";
+  };
+  const grandTotal = SKIN_CATEGORIES.reduce(
+    (acc, skin) => acc + Number(lineTotal(skin)),
+    0,
+  ).toFixed(2);
+  const totalPieces = SKIN_CATEGORIES.reduce(
+    (acc, skin) => acc + Number(lines[skin]?.quantity || 0),
+    0,
+  );
+
+  const addSupplier = async () => {
+    if (!newSupplierName.trim()) {
+      setError("Enter a facility / slaughterhouse name.");
+      return;
+    }
+    setSupplierBusy(true);
+    setError("");
+    try {
+      const r = await api("/records/suppliers", "POST", {
+        name: newSupplierName.trim(),
+        active: true,
+      });
+      setSuppliers((s) => [...s, { id: r.id, name: newSupplierName.trim() }]);
+      setSupplierId(String(r.id));
+      setNewSupplierName("");
+      setNewSupplierOpen(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSupplierBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const items = SKIN_CATEGORIES.filter(
+      (skin) => Number(lines[skin]?.quantity || 0) > 0,
+    ).map((skin) => ({
+      name: skin,
+      unit: "piece",
+      quantity: String(lines[skin].quantity),
+      total_cost: can("finance.post") ? lineTotal(skin) : "0.00",
+    }));
+    if (!supplierId) {
+      setError("Select a facility / slaughterhouse.");
+      return;
+    }
+    if (!items.length) {
+      setError("Enter collected pieces for at least one skin category.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api("/simple/pickups", "POST", {
+        idempotency_key: key,
+        warehouse_id: Number(warehouseId),
+        date: pickupDate,
+        supplier_id: Number(supplierId),
+        invoice_reference: invoiceRef.trim() || null,
+        due_on: paymentStatus === "unpaid" ? dueOn : null,
+        funding_account_id:
+          can("finance.post") && paymentStatus === "paid" && fundingAccountId
+            ? Number(fundingAccountId)
+            : null,
+        items,
+      });
+      for (const skin of SKIN_CATEGORIES) {
+        if (
+          Number(lines[skin]?.quantity || 0) > 0 &&
+          Number(lines[skin]?.unitPrice || 0) > 0
+        ) {
+          savePriceMemory("buy", skin, lines[skin].unitPrice);
+        }
+      }
+      saved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Daily facility pickup" onClose={close}>
+      <form onSubmit={submit}>
+        <div className="modal-body">
+          <div className="form-grid">
+            {context.is_super_admin && (
+              <FieldInput
+                field={{
+                  key: "warehouse_id",
+                  label: "Warehouse",
+                  type: "select",
+                  required: true,
+                  options: context.warehouses.map((w) => ({
+                    value: w.id,
+                    label: w.name,
+                  })),
+                }}
+                value={warehouseId}
+                onChange={setWarehouseId}
+              />
+            )}
+            <FieldInput
+              field={{
+                key: "date",
+                label: "Pickup date",
+                type: "date",
+                required: true,
+              }}
+              value={pickupDate}
+              onChange={setPickupDate}
+            />
+            <FieldInput
+              field={{
+                key: "supplier_id",
+                label: "Facility / slaughterhouse",
+                type: "select",
+                required: true,
+                options: suppliers.map((s) => ({ value: s.id, label: s.name })),
+              }}
+              value={supplierId}
+              onChange={setSupplierId}
+            />
+            {can("finance.post") && (
+              <>
+                <FieldInput
+                  field={{
+                    key: "purchase_status",
+                    label: "Purchase payment",
+                    type: "select",
+                    required: true,
+                    options: [
+                      { value: "paid", label: "Paid now" },
+                      { value: "unpaid", label: "Unpaid / on credit" },
+                    ],
+                  }}
+                  value={paymentStatus}
+                  onChange={(v) =>
+                    setPaymentStatus(v === "unpaid" ? "unpaid" : "paid")
+                  }
+                />
+                {paymentStatus === "paid" ? (
+                  <FieldInput
+                    field={{
+                      key: "funding_account_id",
+                      label: "Paid from",
+                      type: "select",
+                      required: true,
+                      options: (options.funding_accounts ?? []).map((a: Row) => ({
+                        value: a.id,
+                        label: a.name,
+                      })),
+                    }}
+                    value={fundingAccountId}
+                    onChange={setFundingAccountId}
+                  />
+                ) : (
+                  <>
+                    <FieldInput
+                      field={{
+                        key: "invoice_reference",
+                        label: "Supplier invoice reference",
+                        type: "text",
+                        required: true,
+                      }}
+                      value={invoiceRef}
+                      onChange={setInvoiceRef}
+                    />
+                    <FieldInput
+                      field={{
+                        key: "due_on",
+                        label: "Payment due date",
+                        type: "date",
+                        required: true,
+                      }}
+                      value={dueOn}
+                      onChange={setDueOn}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          {(can("masters.create") || can("masters.manage")) && (
+            <div className="inline-partner">
+              {!newSupplierOpen ? (
+                <Button secondary onClick={() => setNewSupplierOpen(true)}>
+                  Add facility
+                </Button>
+              ) : (
+                <>
+                  <label>
+                    Facility / slaughterhouse name
+                    <input
+                      aria-label="Facility name"
+                      value={newSupplierName}
+                      onChange={(e) => setNewSupplierName(e.target.value)}
+                    />
+                  </label>
+                  <div className="row-actions">
+                    <Button secondary onClick={() => setNewSupplierOpen(false)}>
+                      Close
+                    </Button>
+                    <Button disabled={supplierBusy} onClick={addSupplier}>
+                      {supplierBusy ? "Adding…" : "Add & select"}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <div className="pickup-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Skin category</th>
+                  <th>Pieces</th>
+                  {can("finance.post") && <th>Purchase price / pc (AED)</th>}
+                  {can("finance.post") && <th>Line total AED</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {SKIN_CATEGORIES.map((skin) => (
+                  <tr key={skin}>
+                    <td>
+                      <strong>{skin}</strong>
+                    </td>
+                    <td>
+                      <input
+                        aria-label={`${skin} pieces`}
+                        type="number"
+                        step="1"
+                        min="0"
+                        placeholder="0"
+                        value={lines[skin]?.quantity ?? ""}
+                        onChange={(e) =>
+                          updateLine(skin, "quantity", e.target.value)
+                        }
+                      />
+                    </td>
+                    {can("finance.post") && (
+                      <td>
+                        <input
+                          aria-label={`${skin} purchase price`}
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="0.00"
+                          value={lines[skin]?.unitPrice ?? ""}
+                          onChange={(e) =>
+                            updateLine(skin, "unitPrice", e.target.value)
+                          }
+                        />
+                      </td>
+                    )}
+                    {can("finance.post") && <td>{money(lineTotal(skin))}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="pickup-total">
+              <span>Total picked up: {totalPieces} pieces</span>
+              {can("finance.post") && <span>Total cost: AED {money(grandTotal)}</span>}
+            </div>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <footer>
+          <Button secondary onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Save pickup"}
           </Button>
         </footer>
       </form>

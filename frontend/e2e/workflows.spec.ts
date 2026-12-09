@@ -253,21 +253,24 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
   await d.getByLabel("Item name", { exact: true }).fill(f.tag + " Daily skins");
   await d.getByLabel("Quantity received").fill("10");
   await d.getByLabel("Total purchase cost AED").fill("100.00");
-  await d.getByRole("combobox", { name: "Purchase payment" }).click();
   await d
-    .getByRole("option", { name: "Unpaid / on credit", exact: true })
-    .click();
+    .getByRole("combobox", { name: "Purchase payment" })
+    .selectOption("unpaid");
   await d.getByRole("button", { name: "Add supplier", exact: true }).click();
   await d
     .getByLabel("Partner name", { exact: true })
     .fill(f.tag + " Daily supplier");
   await d.getByRole("button", { name: "Add & select", exact: true }).click();
-  await expect(
-    d.getByRole("combobox", {
-      name: "Supplier / slaughterhouse",
-      exact: false,
-    }),
-  ).toContainText("Daily supplier");
+  await expect(async () => {
+    const label = await d
+      .getByRole("combobox", { name: "Supplier / slaughterhouse", exact: false })
+      .evaluate((el) =>
+        el instanceof HTMLSelectElement
+          ? (el.selectedOptions[0]?.text ?? "")
+          : (el as HTMLInputElement).value,
+      );
+    expect(label).toContain("Daily supplier");
+  }).toPass();
   await d.getByLabel("Supplier invoice reference").fill(f.tag + "-INV");
   await d.getByRole("button", { name: "Save", exact: true }).click();
   await expect(d).not.toBeVisible();
@@ -308,11 +311,19 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
     .fill(f.tag + " Daily buyer");
   await d.getByLabel("Customer country", { exact: true }).fill("Pakistan");
   await d.getByRole("button", { name: "Add & select", exact: true }).click();
-  await expect(
-    d.getByRole("combobox", { name: "Customer", exact: true }),
-  ).toContainText("Daily buyer");
-  await d.getByRole("combobox", { name: "Payment received?" }).click();
-  await d.getByRole("option", { name: "Not yet", exact: true }).click();
+  await expect(async () => {
+    const label = await d
+      .getByRole("combobox", { name: /^Customer/ })
+      .evaluate((el) =>
+        el instanceof HTMLSelectElement
+          ? (el.selectedOptions[0]?.text ?? "")
+          : (el as HTMLInputElement).value,
+      );
+    expect(label).toContain("Daily buyer");
+  }).toPass();
+  await d
+    .getByRole("combobox", { name: "Payment received?" })
+    .selectOption("no");
   await d.getByRole("button", { name: "Save", exact: true }).click();
   await expect(d).not.toBeVisible();
   await page
@@ -338,4 +349,63 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
   await page.getByRole("button", { name: "Stock", exact: true }).click();
   stock = page.getByRole("row").filter({ hasText: f.tag + " Daily skins" });
   await expect(stock).toContainText("6 pieces");
+});
+
+test("facility multi-category pickup, category profit and 1-month expense summary", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+  await page.getByRole("button", { name: "Daily pickup", exact: true }).click();
+  let d = page.getByRole("dialog");
+  await d.getByRole("button", { name: "Add facility", exact: true }).click();
+  await d.getByLabel("Facility name", { exact: true }).fill(f.tag + " Facility 1");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await d.getByLabel("Goat pieces", { exact: true }).fill("10");
+  await d.getByLabel("Goat purchase price", { exact: true }).fill("15.00");
+  await d.getByLabel("Cow pieces", { exact: true }).fill("5");
+  await d.getByLabel("Cow purchase price", { exact: true }).fill("80.00");
+  await d.getByRole("button", { name: "Save pickup", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  const goatRow = page.getByRole("row").filter({ hasText: /^Goat/ });
+  await expect(goatRow).toContainText("10 pieces");
+  await goatRow.getByRole("button", { name: "Deliver", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Quantity delivered").fill("4");
+  await d.getByLabel("Delivered to / destination").fill("Export Karachi");
+  await d.getByLabel("Sale price / piece (AED)").fill("25.00");
+  await d.getByRole("button", { name: "Add customer", exact: true }).click();
+  await d.getByLabel("Partner name", { exact: true }).fill(f.tag + " Export Buyer");
+  await d.getByLabel("Customer country", { exact: true }).fill("Pakistan");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await page.getByRole("button", { name: "Expenses", exact: true }).click();
+  await page.getByRole("button", { name: "Add expense", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByRole("combobox", { name: "Expense category" }).click();
+  await d.getByRole("option", { name: "Fuel / Petrol", exact: true }).click();
+  await d.getByLabel("Description", { exact: true }).fill("Pickup fuel");
+  await d.getByLabel("Amount AED", { exact: true }).fill("30.00");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await page.getByRole("button", { name: "Reports", exact: true }).click();
+  await page.getByRole("button", { name: "1 month", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Skin categories — purchase vs. sale & profit" }),
+  ).toBeVisible();
+  const facilityRow = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Facility 1" });
+  await expect(facilityRow).toContainText("550.00");
+  await expect(
+    facilityRow.getByRole("cell", { name: "15", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({ hasText: "Fuel / Petrol" }),
+  ).toContainText("30.00");
 });

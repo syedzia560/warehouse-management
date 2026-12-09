@@ -67,7 +67,7 @@ test("owner records stock, delivery, expenses and salary through the simple work
   await d.getByLabel("Customer country", { exact: true }).fill("Pakistan");
   await d.getByRole("button", { name: "Add & select", exact: true }).click();
   await expect(
-    d.getByRole("combobox", { name: "Customer", exact: true }),
+    d.getByRole("combobox", { name: /^Customer/ }),
   ).toContainText("Pakistan buyer");
   await save();
   await expect(stock).toContainText("6 pieces");

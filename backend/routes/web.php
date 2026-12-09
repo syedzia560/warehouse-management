@@ -39,6 +39,7 @@ Route::prefix('api')->group(function () {
         Route::get('/simple/summary', [SimpleController::class, 'summary']);
         Route::get('/simple/stock', [SimpleController::class, 'stock']);
         Route::post('/simple/stock', [SimpleController::class, 'receive']);
+        Route::post('/simple/pickups', [SimpleController::class, 'pickup']);
         Route::get('/simple/deliveries', [SimpleController::class, 'deliveries']);
         Route::post('/simple/deliveries', [SimpleController::class, 'deliver']);
         Route::post('/simple/deliveries/{id}/payment', [SimpleController::class, 'payment']);

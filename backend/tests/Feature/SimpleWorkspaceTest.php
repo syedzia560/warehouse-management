@@ -127,4 +127,90 @@ class SimpleWorkspaceTest extends TestCase
         $this->actingAs($operator)->postJson('/api/simple/stock', $this->payload(['name' => 'Free skins', 'unit' => 'piece', 'quantity' => '2', 'total_cost' => '0.00']))->assertCreated();
         $this->actingAs($operator)->postJson('/api/simple/stock', $this->payload(['name' => 'Priced skins', 'unit' => 'piece', 'quantity' => '2', 'total_cost' => '50.00']))->assertForbidden();
     }
+
+    public function test_multi_category_facility_pickup_separate_pricing_and_period_summary_reports(): void
+    {
+        $facA = $this->postJson('/api/records/suppliers', ['name' => 'Slaughterhouse North', 'active' => true])->assertCreated()->json('id');
+        $facB = $this->postJson('/api/records/suppliers', ['name' => 'Slaughterhouse South', 'active' => true])->assertCreated()->json('id');
+        $cust = $this->postJson('/api/records/customers', ['name' => 'Export Buyer', 'country' => 'Pakistan', 'active' => true])->assertCreated()->json('id');
+
+        $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-11-15',
+            'supplier_id' => $facA,
+            'funding_account_id' => $this->bank,
+            'items' => [
+                ['name' => 'Goat', 'unit' => 'piece', 'quantity' => '10', 'total_cost' => '150.00'],
+                ['name' => 'Cow', 'unit' => 'piece', 'quantity' => '4', 'total_cost' => '400.00'],
+                ['name' => 'Sheep', 'unit' => 'piece', 'quantity' => '5', 'total_cost' => '100.00'],
+                ['name' => 'Camel', 'unit' => 'piece', 'quantity' => '2', 'total_cost' => '300.00'],
+            ],
+        ]))->assertCreated()->assertJsonPath('count', 4)->assertJsonPath('total_cost', '950.00');
+
+        $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-05',
+            'supplier_id' => $facB,
+            'invoice_reference' => 'FAC-B-001',
+            'due_on' => '2026-12-20',
+            'items' => [
+                ['name' => 'Goat', 'unit' => 'piece', 'quantity' => '10', 'total_cost' => '250.00'],
+            ],
+        ]))->assertCreated()->assertJsonPath('count', 1)->assertJsonPath('total_cost', '250.00');
+
+        $goatId = DB::table('material_items')->where('name', 'Goat')->value('id');
+        $this->postJson('/api/simple/deliveries', $this->payload([
+            'date' => '2026-12-07',
+            'customer_id' => $cust,
+            'stock_key' => 'material:'.$goatId,
+            'quantity' => '6',
+            'destination' => 'Pakistan / Karachi',
+            'sale_amount' => '180.00',
+            'paid' => true,
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $employee = $this->employee();
+        $this->postJson('/api/simple/salaries', $this->payload(['date' => '2026-12-06', 'employee_id' => $employee, 'kind' => 'salary', 'salary_amount' => '100.00', 'paid_amount' => '100.00', 'funding_account_id' => $this->bank]))->assertCreated();
+        $this->postJson('/api/simple/expenses', $this->payload(['date' => '2026-12-06', 'category' => 'Fuel / Petrol', 'description' => 'Diesel for truck', 'amount' => '40.00', 'funding_account_id' => $this->bank]))->assertCreated();
+        $this->postJson('/api/simple/expenses', $this->payload(['date' => '2026-12-07', 'category' => 'Salt', 'description' => 'Curing salt', 'amount' => '25.00', 'funding_account_id' => $this->bank]))->assertCreated();
+        $this->postJson('/api/simple/expenses', $this->payload(['date' => '2026-12-08', 'category' => 'Maintenance', 'description' => 'Chiller service', 'amount' => '35.00', 'funding_account_id' => $this->bank]))->assertCreated();
+
+        $summary = $this->getJson('/api/simple/summary')->assertOk()->json();
+        $goat = collect($summary['category_breakdown'])->firstWhere('name', 'Goat');
+        $this->assertSame('20.000', $goat['pieces_in']);
+        $this->assertSame('400.00', $goat['purchase_total']);
+        $this->assertSame('20.00', $goat['avg_purchase_price']);
+        $this->assertSame('6.000', $goat['pieces_out']);
+        $this->assertSame('180.00', $goat['sales_total']);
+        $this->assertSame('30.00', $goat['avg_sale_price']);
+        $this->assertSame('90.00', $goat['cogs']);
+        $this->assertSame('90.00', $goat['gross_profit']);
+        $this->assertSame('14.000', $goat['on_hand']);
+
+        $this->assertCount(2, $summary['facility_breakdown']);
+        $north = collect($summary['facility_breakdown'])->firstWhere('facility', 'Slaughterhouse North');
+        $this->assertSame(1, $north['pickups_count']);
+        $this->assertSame('21.000', $north['pieces_in']);
+        $this->assertSame('950.00', $north['purchase_total']);
+
+        $this->assertSame('200.00', $summary['expense_total']);
+        $this->assertSame('200.00', $summary['finance']['expenses']);
+        $expensesByCat = collect($summary['expense_breakdown'])->keyBy('category');
+        $this->assertSame('40.00', $expensesByCat['Fuel / Petrol']['amount']);
+        $this->assertSame('25.00', $expensesByCat['Salt']['amount']);
+        $this->assertSame('35.00', $expensesByCat['Maintenance']['amount']);
+        $this->assertSame('100.00', $expensesByCat['Salaries']['amount']);
+
+        $decSummary = $this->getJson('/api/simple/summary?from=2026-12-01&to=2026-12-31')->assertOk()->json();
+        $decGoat = collect($decSummary['category_breakdown'])->firstWhere('name', 'Goat');
+        $this->assertSame('10.000', $decGoat['pieces_in']);
+        $this->assertSame('14.000', $decGoat['on_hand']);
+        $this->assertCount(1, $decSummary['facility_breakdown']);
+        $this->assertSame('Slaughterhouse South', $decSummary['facility_breakdown'][0]['facility']);
+
+        $this->getJson('/api/simple/purchases')->assertOk()->assertJsonPath('data.0.unit_price', '25.00');
+        $this->getJson('/api/simple/deliveries')->assertOk()->assertJsonPath('data.0.unit_sale_price', '30.00')->assertJsonPath('data.0.gross_profit', '90.00');
+        $this->get('/api/simple/export/period-summary/pdf?from=2026-12-01&to=2026-12-31')->assertOk();
+        $this->get('/api/simple/export/period-summary/xlsx?from=2026-12-01&to=2026-12-31')->assertOk();
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
 }

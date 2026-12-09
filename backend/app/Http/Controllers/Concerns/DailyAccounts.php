@@ -58,8 +58,13 @@ trait DailyAccounts
         $this->dates($r);
         $q = DB::table('simple_purchases as p')->join('material_lots as l', 'l.id', '=', 'p.lot_id')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('suppliers as s', 's.id', '=', 'l.supplier_id')->where('p.company_id', $r->user()->company_id)->whereIn('p.warehouse_id', $this->warehouses($r))->select('p.*', 'l.date', 'l.reference', 's.name as supplier', 'i.name', 'i.unit', 'w.name as warehouse');
         $rows = $this->inDates($q, $r, 'l.date')->orderByDesc('l.date')->orderByDesc('p.id')->get();
+        $lotIds = $rows->pluck('lot_id')->all();
+        $qtyMap = $lotIds ? DB::table('material_movements')->whereIn('lot_id', $lotIds)->where('reason', 'purchase')->selectRaw('lot_id, COALESCE(SUM(quantity),0) as quantity')->groupBy('lot_id')->get()->keyBy('lot_id') : collect();
         foreach ($rows as $p) {
             $p->cancelled = $this->cancelled('purchase', $p->id);
+            $qty = bcadd((string) ($qtyMap->get($p->lot_id)?->quantity ?? '0'), '0', 3);
+            $p->quantity = $qty;
+            $p->unit_price = bccomp($qty, '0', 3) > 0 ? bcdiv((string) $p->amount, $qty, 2) : '0.00';
             $p->amount_due = '0.00';
             // The canonical balance uses payable, not a second independently calculated ledger.
             if ($p->supplier_invoice_id && ! $p->cancelled) {
@@ -432,6 +437,31 @@ trait DailyAccounts
             }$b = $ops->employeeBalance($employee->id, $employee->warehouse_id);
             $rows[] = ['Current outstanding AED', $b['payable']];
             $rows[] = ['Current advances AED', $b['advances']];
+        } elseif ($resource === 'period-summary') {
+            abort_unless($r->user()->canDo('operations.view'), 403);
+            $summary = $this->summary($r)->getData(true);
+            $title = 'Period summary — '.$r->input('from', 'all dates').' to '.$r->input('to', 'present');
+            $f = $summary['finance'] ?? ['income' => '0.00', 'stock_cost' => '0.00', 'expenses' => '0.00', 'profit' => '0.00'];
+            $rows = [
+                ['Period from', $r->input('from', 'All dates'), 'Period to', $r->input('to', 'Present')],
+                ['Sales / Exports AED', $f['income'], 'Cost of sold skins AED', $f['stock_cost']],
+                ['Total expenses AED', $f['expenses'], 'Net profit / loss AED', $f['profit']],
+                [],
+                ['Skin category', 'Unit', 'Purchased', 'Purchase AED', 'Avg buy AED', 'Exported', 'Sales AED', 'Avg sale AED', 'COGS AED', 'Gross profit AED', 'On hand'],
+            ];
+            foreach ($summary['category_breakdown'] ?? [] as $cat) {
+                $rows[] = [$cat['name'], $cat['unit'], $cat['pieces_in'], $cat['purchase_total'] ?? '0.00', $cat['avg_purchase_price'] ?? '0.00', $cat['pieces_out'], $cat['sales_total'] ?? '0.00', $cat['avg_sale_price'] ?? '0.00', $cat['cogs'] ?? '0.00', $cat['gross_profit'] ?? '0.00', $cat['on_hand']];
+            }
+            $rows[] = [];
+            $rows[] = ['Expense type', 'Entries', 'Total AED'];
+            foreach ($summary['expense_breakdown'] ?? [] as $exp) {
+                $rows[] = [$exp['category'], $exp['count'], $exp['amount']];
+            }
+            $rows[] = [];
+            $rows[] = ['Facility / Slaughterhouse', 'Pickups', 'Pieces in', 'Purchase total AED'];
+            foreach ($summary['facility_breakdown'] ?? [] as $fac) {
+                $rows[] = [$fac['facility'], $fac['pickups_count'], $fac['pieces_in'], $fac['purchase_total'] ?? '0.00'];
+            }
         } elseif (in_array($resource, ['expenses', 'deliveries', 'purchases', 'cashbook', 'customer-balances'])) {
             $title = ucfirst($resource).' — '.$r->input('from', 'all dates').' to '.$r->input('to', 'present');
             $data = ($resource === 'customer-balances' ? $this->customerBalances($r) : $this->$resource($r))->getData(true)['data'];
