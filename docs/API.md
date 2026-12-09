@@ -77,3 +77,27 @@ Only Super Admin (`company.manage`) can access all warehouses and combined repor
 Bulk attendance/work, batch label sheets, imports and operational state rules are documented in [OPERATIONS_API.md](OPERATIONS_API.md). `docs/openapi.json` includes every current API route from Laravel's route inventory, with detailed schemas for the bulk/import additions. Source-only contracts for deferred enterprise modules are not advertised as delivered endpoints.
 
 The recorded handoff baseline and current verification evidence are separate in DEVELOPMENT_PLAN.md. A historical passing PostgreSQL run is not a claim that new imports/camera workflows have completed all release gates.
+
+
+## Connected daily accounting (9 December 2026)
+
+All routes below are authenticated and company/warehouse scoped. Mutations require a UUID `idempotency_key`; financial mutations honor locked periods. User workflows and correction restrictions are documented in DAILY_WORKSPACE.md.
+
+| Method | Path under `/api` | Purpose |
+|---|---|---|
+| GET | `/simple/purchases` | Daily purchases, supplier invoice links and outstanding amounts |
+| POST | `/simple/purchases/{id}/payment` | Partial supplier settlement |
+| POST | `/simple/deliveries/{id}/return` | Partial return or remaining-delivery cancellation (`cancel: true`) |
+| POST | `/simple/corrections/{type}/{id}` | Audited correction of purchase, expense, work, employee-payment, receipt or supplier-payment |
+| POST | `/simple/stock-actions` | Daily material usage, loss, count or transfer |
+| GET | `/simple/history` | Scoped correction/stock history |
+| GET | `/simple/employees/{id}/history` | Employee earnings/payment history |
+| GET | `/simple/payments/{type}/{id}` | Payment history for a daily purchase/delivery |
+| GET | `/simple/customer-balances` | Current customer balances from daily deliveries |
+| GET | `/simple/cashbook` | Cash/bank closing/opening balances and entries |
+| POST | `/simple/cashbook/{id}/match` | Record statement reference and verify matching amount |
+| POST | `/simple/cashbook/{id}/unmatch` | Audited removal of a statement match |
+| POST | `/simple/statement-check` | Owner-only company cash/bank closing-balance comparison |
+| GET | `/simple/export/{resource}/{format}` | Scoped PDF/XLSX exports (invoice/salary accept `id`) |
+
+`from`/`to` filter dated lists/financial totals; stock and payroll balances remain current. Stock receipt accepts optional supplier/invoice/due fields; nonzero unpaid purchases require supplier and invoice reference. Delivery accepts `customer_id`. Existing clients may still represent unregistered customers; the daily UI requires a customer for a nonzero sale.

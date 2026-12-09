@@ -434,7 +434,7 @@ class Operations
         $this->warehouse($employee->warehouse_id);
         $this->fail($employee->warehouse_id !== $d['warehouse_id'], 'employee_id', 'Select an employee belonging to this warehouse.');
         $this->fail(! $employee->active, 'employee_id', 'Employee is inactive.');
-        $this->fail($d['basis'] === 'monthly' && DB::table('work_entries')->where('employee_id', $employee->id)->where('job_type', $d['job_type'])->where('basis', 'monthly')->whereBetween('date', [substr($d['date'], 0, 7).'-01', Carbon::parse($d['date'])->endOfMonth()->format('Y-m-d')])->exists(), 'date', 'This monthly job has already been accrued for this employee.');
+        $this->fail($d['basis'] === 'monthly' && DB::table('work_entries')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'work')->select('source_id'))->where('employee_id', $employee->id)->where('job_type', $d['job_type'])->where('basis', 'monthly')->whereBetween('date', [substr($d['date'], 0, 7).'-01', Carbon::parse($d['date'])->endOfMonth()->format('Y-m-d')])->exists(), 'date', 'This monthly job has already been accrued for this employee.');
         $this->fail($d['basis'] === 'monthly' && bccomp((string) $d['quantity'], '1', 3) !== 0, 'quantity', 'A monthly salary accrual must use one month.');
         $this->fail(in_array($d['basis'], ['piece', 'job']) && bccomp((string) $d['quantity'], bcadd((string) $d['quantity'], '0', 0), 3) !== 0, 'quantity', 'Pieces and jobs must use whole units.');
         $rate = $d['rate'] ?? null;
@@ -471,8 +471,8 @@ class Operations
 
     public function employeeBalance(int $employee, int $warehouse): array
     {
-        $accrued = Decimal::money((string) DB::table('work_entries')->where('employee_id', $employee)->where('warehouse_id', $warehouse)->sum('amount'));
-        $payments = DB::table('employee_payments')->where('employee_id', $employee)->where('warehouse_id', $warehouse)->get();
+        $accrued = Decimal::money((string) DB::table('work_entries')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'work')->select('source_id'))->where('employee_id', $employee)->where('warehouse_id', $warehouse)->sum('amount'));
+        $payments = DB::table('employee_payments')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'employee-payment')->select('source_id'))->where('employee_id', $employee)->where('warehouse_id', $warehouse)->get();
         $paid = '0.00';
         $advance = '0.00';
         foreach ($payments as $p) {
@@ -566,9 +566,12 @@ class Operations
     public function supplierInvoiceBalance(int $invoice): array
     {
         $i = $this->row('supplier_invoices', $invoice);
+        if (DB::table('simple_purchases as p')->join('simple_events as e', 'e.source_id', '=', 'p.id')->where('p.supplier_invoice_id', $invoice)->where('e.source_type', 'purchase')->where('e.kind', 'cancel')->exists()) {
+            return ['credits' => $i->amount, 'paid' => '0.00', 'refunds' => '0.00', 'outstanding' => '0.00'];
+        }
         $credits = (string) DB::table('stock_adjustments as a')->join('inventory_batches as b', 'b.id', '=', 'a.batch_id')->join('supplier_invoice_matches as m', 'm.receipt_item_id', '=', 'b.receipt_item_id')->where('m.invoice_id', $invoice)->where('a.status', 'approved')->sum('a.supplier_credit');
         $credits = bcsub($credits, (string) DB::table('supplier_invoice_matches')->where('invoice_id', $invoice)->sum('preexisting_credit'), 2);
-        $paid = (string) DB::table('supplier_payments')->where('invoice_id', $invoice)->sum('amount');
+        $paid = (string) DB::table('supplier_payments')->whereNotIn('id', DB::table('simple_events')->where('source_type', 'supplier-payment')->where('kind', 'cancel')->select('source_id'))->where('invoice_id', $invoice)->sum('amount');
         $refunds = (string) DB::table('supplier_refunds')->where('invoice_id', $invoice)->sum('amount');
 
         return ['credits' => $credits, 'paid' => $paid, 'refunds' => $refunds, 'outstanding' => bcadd(bcsub(bcsub((string) $i->amount, $credits, 2), $paid, 2), $refunds, 2)];

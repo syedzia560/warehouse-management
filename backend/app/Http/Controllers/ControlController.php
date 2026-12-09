@@ -173,6 +173,7 @@ class ControlController extends Controller
                 $gross = '0.00';
                 foreach ($ids as $workId) {
                     $work = $ops->row('work_entries', $workId);
+                    $ops->fail(DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'work')->where('source_id', $workId)->exists(), 'work_ids', 'Cancelled earnings cannot be included in payroll.');
                     $ops->fail($work->warehouse_id !== $w || $work->employee_id !== $employee->id || $work->date < $d['period_from'] || $work->date > $d['period_to'], 'lines', 'Earnings must belong to this employee, warehouse and pay period.');
                     $ops->fail(DB::table('payroll_line_earnings')->where('work_entry_id', $workId)->where('active', true)->exists(), 'lines', 'These earnings already belong to a payroll run.');
                     $gross = bcadd($gross, (string) $work->amount, 2);
@@ -290,7 +291,7 @@ class ControlController extends Controller
     {
         $this->ops($r, 'hr.view');
 
-        return response()->json(['data' => DB::table('work_entries')->where('company_id', $r->user()->company_id)->whereIn('warehouse_id', $r->user()->warehouseIds())->whereNotIn('id', DB::table('payroll_line_earnings')->where('active', true)->select('work_entry_id'))->orderByDesc('date')->limit(2000)->get()]);
+        return response()->json(['data' => DB::table('work_entries')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'work')->select('source_id'))->where('company_id', $r->user()->company_id)->whereIn('warehouse_id', $r->user()->warehouseIds())->whereNotIn('id', DB::table('payroll_line_earnings')->where('active', true)->select('work_entry_id'))->orderByDesc('date')->limit(2000)->get()]);
     }
 
     public function options(Request $r)

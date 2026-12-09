@@ -62,6 +62,13 @@ test("owner records stock, delivery, expenses and salary through the simple work
   await d.getByLabel("Quantity delivered").fill("4");
   await d.getByLabel("Delivered to / destination").fill("Pakistan");
   await d.getByLabel("Sale amount AED (if applicable)").fill("80.00");
+  await d.getByRole("button", { name: "Add customer", exact: true }).click();
+  await d.getByLabel("Partner name", { exact: true }).fill("Pakistan buyer");
+  await d.getByLabel("Customer country", { exact: true }).fill("Pakistan");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await expect(
+    d.getByRole("combobox", { name: "Customer", exact: true }),
+  ).toContainText("Pakistan buyer");
   await save();
   await expect(stock).toContainText("6 pieces");
   await expect(stock).toContainText("4 pieces");

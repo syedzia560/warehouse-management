@@ -22,6 +22,20 @@ Route::prefix('api')->group(function () {
     Route::post('/reset-password', [AuthController::class, 'reset'])->middleware('throttle:recovery');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
     Route::middleware(['auth', 'workspace.session'])->group(function () {
+        Route::post('/simple/statement-check', [SimpleController::class, 'statementCheck']);
+        Route::post('/simple/cashbook/{id}/unmatch', [SimpleController::class, 'unmatchBank']);
+        Route::get('/simple/customer-balances', [SimpleController::class, 'customerBalances']);
+        Route::get('/simple/payments/{type}/{id}', [SimpleController::class, 'paymentHistory']);
+        Route::get('/simple/purchases', [SimpleController::class, 'purchases']);
+        Route::post('/simple/purchases/{id}/payment', [SimpleController::class, 'settlePurchase']);
+        Route::post('/simple/deliveries/{id}/return', [SimpleController::class, 'returnDelivery']);
+        Route::post('/simple/corrections/{type}/{id}', [SimpleController::class, 'cancelRecord']);
+        Route::post('/simple/stock-actions', [SimpleController::class, 'stockAction']);
+        Route::get('/simple/history', [SimpleController::class, 'history']);
+        Route::get('/simple/employees/{id}/history', [SimpleController::class, 'salaryHistory']);
+        Route::get('/simple/cashbook', [SimpleController::class, 'cashbook']);
+        Route::post('/simple/cashbook/{id}/match', [SimpleController::class, 'matchBank']);
+        Route::get('/simple/export/{resource}/{format}', [SimpleController::class, 'dailyExport']);
         Route::get('/simple/summary', [SimpleController::class, 'summary']);
         Route::get('/simple/stock', [SimpleController::class, 'stock']);
         Route::post('/simple/stock', [SimpleController::class, 'receive']);

@@ -138,9 +138,7 @@ test("manager records a whole shift and piece-work team within the assigned ware
   );
 });
 
-test("inline quick-add retains a trip draft", async ({
-  page,
-}) => {
+test("inline quick-add retains a trip draft", async ({ page }) => {
   const f = fixture();
   await login(page, f);
   await page
@@ -239,4 +237,105 @@ test("owner can switch between Simple daily mode and Full ERP workspace", async 
   await expect(
     page.getByRole("button", { name: "Collection trips", exact: true }),
   ).toHaveCount(0);
+});
+
+test("daily purchases, supplier payments, stock use and customer returns remain connected", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await page.getByRole("button", { name: "Add stock", exact: true }).click();
+  let d = page.getByRole("dialog");
+  await d.getByLabel("Item name", { exact: true }).fill(f.tag + " Daily skins");
+  await d.getByLabel("Quantity received").fill("10");
+  await d.getByLabel("Total purchase cost AED").fill("100.00");
+  await d.getByRole("combobox", { name: "Purchase payment" }).click();
+  await d
+    .getByRole("option", { name: "Unpaid / on credit", exact: true })
+    .click();
+  await d.getByRole("button", { name: "Add supplier", exact: true }).click();
+  await d
+    .getByLabel("Partner name", { exact: true })
+    .fill(f.tag + " Daily supplier");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await expect(
+    d.getByRole("combobox", {
+      name: "Supplier / slaughterhouse",
+      exact: false,
+    }),
+  ).toContainText("Daily supplier");
+  await d.getByLabel("Supplier invoice reference").fill(f.tag + "-INV");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await page.getByRole("button", { name: "Purchases", exact: true }).click();
+  let purchase = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Daily skins" });
+  await expect(purchase).toContainText("100.00");
+  await purchase
+    .getByRole("button", { name: "Pay supplier", exact: true })
+    .click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Amount paid AED").fill("40.00");
+  await d
+    .getByRole("button", { name: "Confirm & record", exact: true })
+    .click();
+  await expect(d).not.toBeVisible();
+  await expect(purchase).toContainText("60.00");
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  let stock = page.getByRole("row").filter({ hasText: f.tag + " Daily skins" });
+  await stock.getByRole("button", { name: "Manage", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Quantity", { exact: true }).fill("2");
+  await d.getByLabel("Reason", { exact: true }).fill("Daily warehouse usage");
+  await d
+    .getByRole("button", { name: "Confirm & record", exact: true })
+    .click();
+  await expect(d).not.toBeVisible();
+  await expect(stock).toContainText("8 pieces");
+  await stock.getByRole("button", { name: "Deliver", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Quantity delivered").fill("4");
+  await d.getByLabel("Delivered to / destination").fill("Pakistan");
+  await d.getByLabel("Sale amount AED (if applicable)").fill("80.00");
+  await d.getByRole("button", { name: "Add customer", exact: true }).click();
+  await d
+    .getByLabel("Partner name", { exact: true })
+    .fill(f.tag + " Daily buyer");
+  await d.getByLabel("Customer country", { exact: true }).fill("Pakistan");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await expect(
+    d.getByRole("combobox", { name: "Customer", exact: true }),
+  ).toContainText("Daily buyer");
+  await d.getByRole("combobox", { name: "Payment received?" }).click();
+  await d.getByRole("option", { name: "Not yet", exact: true }).click();
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await page
+    .getByRole("button", { name: "Deliveries & sales", exact: true })
+    .click();
+  const delivery = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Daily buyer" });
+  await delivery.getByRole("button", { name: "Return", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Quantity returned").fill("2");
+  await d
+    .getByLabel("Reason", { exact: true })
+    .fill("Buyer returned two pieces");
+  await d
+    .getByRole("button", { name: "Confirm & record", exact: true })
+    .click();
+  await expect(d).not.toBeVisible();
+  await expect(delivery).toContainText("40.00");
+  await expect(
+    delivery.getByRole("link", { name: "Invoice PDF" }),
+  ).toHaveAttribute("href", /simple\/export\/invoice\/pdf/);
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  stock = page.getByRole("row").filter({ hasText: f.tag + " Daily skins" });
+  await expect(stock).toContainText("6 pieces");
 });

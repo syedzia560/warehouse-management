@@ -415,9 +415,7 @@ export default function App() {
   const [revision, setRevision] = useState(0);
   const [toast, setToast] = useState("");
   const [workspaceMode, setWorkspaceMode] = useState<"simple" | "full">(
-    localStorage.getItem("hides-workspace-mode") === "full"
-      ? "full"
-      : "simple",
+    localStorage.getItem("hides-workspace-mode") === "full" ? "full" : "simple",
   );
   const switchMode = (next: "simple" | "full") => {
     localStorage.setItem("hides-workspace-mode", next);
@@ -548,10 +546,11 @@ export default function App() {
       items: [
         ["dashboard", "Overview", LayoutDashboard, "dashboard.view"],
         ["simple-stock", "Stock", Package, "operations.view"],
-        ["simple-deliveries", "Deliveries", Truck, "operations.view"],
+        ["simple-deliveries", "Deliveries & sales", Truck, "operations.view"],
         ["simple-expenses", "Expenses", Receipt, "finance.view"],
         ["simple-salaries", "Salaries", Users, "hr.view"],
-        ["simple-reports", "Financial summary", Wallet, "finance.view"],
+        ["simple-accounting", "Accounting", Landmark, "finance.view"],
+        ["simple-reports", "Reports", Wallet, "finance.view"],
       ],
     },
     {
@@ -714,7 +713,7 @@ export default function App() {
           </div>
           <div>
             <strong>{context.company.name}</strong>
-            <small>Ras Al Khaimah · AED</small>
+            <small>Warehouse management · AED</small>
           </div>
           <ShieldCheck size={15} />
         </div>

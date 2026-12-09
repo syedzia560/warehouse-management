@@ -1,0 +1,532 @@
+<?php
+
+namespace App\Http\Controllers\Concerns;
+
+use App\Services\Audit;
+use App\Services\Decimal;
+use App\Services\DocumentExport;
+use App\Services\Numbering;
+use App\Services\Operations;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+trait DailyAccounts
+{
+    private function dates(Request $r): void
+    {
+        $r->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
+    }
+
+    private function inDates($query, Request $r, string $column = 'date')
+    {
+        return $query->when($r->filled('from'), fn ($q) => $q->where($column, '>=', $r->input('from')))->when($r->filled('to'), fn ($q) => $q->where($column, '<=', $r->input('to')));
+    }
+
+    private function event(Request $r, string $kind, string $type, int $id, int $w, array $d, array $payload, ?int $journal = null): int
+    {
+        $event = (new Operations($r->user()))->insert('simple_events', ['kind' => $kind, 'source_type' => $type, 'source_id' => $id, 'warehouse_id' => $w, 'date' => $d['date'], 'reason' => $d['reason'], 'payload' => json_encode($payload), 'journal_entry_id' => $journal, 'created_by' => $r->user()->id]);
+        Audit::record($kind, $type, $id, ['event_id' => $event, 'reason' => $d['reason']]);
+
+        return $event;
+    }
+
+    private function cancelled(string $type, int $id): bool
+    {
+        return DB::table('simple_events')->where('source_type', $type)->where('source_id', $id)->where('kind', 'cancel')->exists();
+    }
+
+    private function deliveryMoney(object $delivery): array
+    {
+        $events = DB::table('simple_events')->where('source_type', 'delivery')->where('source_id', $delivery->id)->get();
+        $credit = '0.00';
+        $refund = '0.00';
+        foreach ($events as $e) {
+            $p = json_decode($e->payload, true);
+            $credit = bcadd($credit, $p['credit'] ?? '0', 2);
+            $refund = bcadd($refund, $p['refund'] ?? '0', 2);
+        }
+        $paid = Decimal::money((string) DB::table('simple_delivery_receipts')->where('delivery_id', $delivery->id)->whereNotIn('id', DB::table('simple_events')->where('source_type', 'receipt')->where('kind', 'cancel')->select('source_id'))->sum('amount'));
+        $netSale = bcsub((string) $delivery->sale_amount, $credit, 2);
+        $netPaid = bcsub($paid, $refund, 2);
+
+        return ['credit' => $credit, 'refund' => $refund, 'paid' => $netPaid, 'net_sale' => $netSale, 'due' => bcsub($netSale, $netPaid, 2)];
+    }
+
+    public function purchases(Request $r)
+    {
+        $ops = $this->ops($r, 'finance.view');
+        $this->dates($r);
+        $q = DB::table('simple_purchases as p')->join('material_lots as l', 'l.id', '=', 'p.lot_id')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('suppliers as s', 's.id', '=', 'l.supplier_id')->where('p.company_id', $r->user()->company_id)->whereIn('p.warehouse_id', $this->warehouses($r))->select('p.*', 'l.date', 'l.reference', 's.name as supplier', 'i.name', 'i.unit', 'w.name as warehouse');
+        $rows = $this->inDates($q, $r, 'l.date')->orderByDesc('l.date')->orderByDesc('p.id')->get();
+        foreach ($rows as $p) {
+            $p->cancelled = $this->cancelled('purchase', $p->id);
+            $p->amount_due = '0.00';
+            // The canonical balance uses payable, not a second independently calculated ledger.
+            if ($p->supplier_invoice_id && ! $p->cancelled) {
+                $b = $ops->supplierInvoiceBalance($p->supplier_invoice_id);
+                $p->amount_due = $b['outstanding'];
+            }
+        }
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function settlePurchase(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'amount' => $this->money(true), 'funding_account_id' => 'required|integer']);
+
+        return response()->json($ops->execute('simple:purchase-payment:'.$id, $d, function () use ($ops, $id, $d) {
+            $p = $ops->row('simple_purchases', $id);
+            $ops->warehouse($p->warehouse_id);
+            $ops->fail($this->cancelled('purchase', $id) || ! $p->supplier_invoice_id, 'purchase', 'This purchase is cancelled or already paid.');
+            $invoice = $ops->row('supplier_invoices', $p->supplier_invoice_id);
+            $ops->fail($d['date'] < $invoice->date, 'date', 'Payment cannot precede purchase.');
+            $b = $ops->supplierInvoiceBalance($invoice->id);
+            $due = $b['outstanding'];
+            $ops->fail(bccomp($d['amount'], $due, 2) > 0, 'amount', 'Payment exceeds the amount due.');
+            $j = $ops->journal('supplier_payment', $d['date'], 'Payment for '.$invoice->reference, $p->warehouse_id, $ops->pair($ops->account('payable'), $ops->funding($d['funding_account_id']), $d['amount']));
+            $payment = $ops->insert('supplier_payments', ['warehouse_id' => $p->warehouse_id, 'invoice_id' => $invoice->id, 'date' => $d['date'], 'amount' => $d['amount'], 'funding_account_id' => $d['funding_account_id'], 'journal_entry_id' => $j]);
+            Audit::record('supplier_paid', 'supplier_payments', $payment);
+
+            return ['id' => $payment];
+        }), 201);
+    }
+
+    public function returnDelivery(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.reverse');
+        abort_unless($r->user()->canDo('operations.manage'), 403);
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'reason' => 'required|string|min:5|max:2000', 'quantity' => 'nullable|numeric|gt:0|max:99999999|decimal:0,3', 'funding_account_id' => 'nullable|integer', 'cancel' => 'sometimes|boolean']);
+
+        return response()->json($ops->execute('simple:return:'.$id, $d, function () use ($r, $ops, $d, $id) {
+            $delivery = $ops->row('simple_deliveries', $id);
+            $ops->warehouse($delivery->warehouse_id);
+            $ops->fail($this->cancelled('delivery', $id), 'delivery', 'Delivery is already cancelled.');
+            $ops->fail($d['date'] < $delivery->date || $d['date'] < (DB::table('simple_delivery_receipts')->where('delivery_id', $id)->max('date') ?? $delivery->date) || $d['date'] < (DB::table('simple_events')->where('source_type', 'delivery')->where('source_id', $id)->max('date') ?? $delivery->date), 'date', 'Correction cannot precede this delivery or its payments/returns.');
+            $lines = DB::table('simple_delivery_lines')->where('delivery_id', $id)->orderBy('id')->get();
+            $total = Decimal::sum($lines->pluck('quantity')->all(), 3);
+            $remaining = '0.000';
+            $returned = '0.000';
+            foreach ($lines as $l) {
+                $l->returned = bcadd((string) DB::table('simple_return_lines')->where('delivery_line_id', $l->id)->sum('quantity'), '0', 3);
+                $remaining = bcadd($remaining, bcsub($l->quantity, $l->returned, 3), 3);
+                $returned = bcadd($returned, $l->returned, 3);
+            }
+            $quantity = ($d['cancel'] ?? false) ? $remaining : ($d['quantity'] ?? '0');
+            $ops->fail(bccomp($quantity, '0', 3) <= 0 || bccomp($quantity, $remaining, 3) > 0, 'quantity', 'Return exceeds the remaining delivered quantity.');
+            $money = $this->deliveryMoney($delivery);
+            $all = bccomp($quantity, $remaining, 3) === 0;
+            $credit = $all ? bcsub($delivery->sale_amount, $money['credit'], 2) : Decimal::ratio($delivery->sale_amount, $quantity, $total);
+            $refund = bccomp($credit, $money['due'], 2) > 0 ? bcsub($credit, $money['due'], 2) : '0.00';
+            $ar = bcsub($credit, $refund, 2);
+            $journalLines = [];
+            if (bccomp($credit, '0', 2) > 0) {
+                $journalLines[] = ['account_id' => $ops->account('sales'), 'debit' => $credit, 'credit' => '0'];
+                if (bccomp($ar, '0', 2) > 0) {
+                    $journalLines[] = ['account_id' => $ops->account('receivable'), 'debit' => '0', 'credit' => $ar];
+                }if (bccomp($refund, '0', 2) > 0) {
+                    $ops->fail(empty($d['funding_account_id']), 'funding_account_id', 'Select the cash/bank account used to refund the customer.');
+                    $journalLines[] = ['account_id' => $ops->funding($d['funding_account_id']), 'debit' => '0', 'credit' => $refund];
+                }
+            }
+            $left = $quantity;
+            $returnLines = [];
+            $cost = '0.00';
+            foreach ($lines as $l) {
+                $available = bcsub($l->quantity, $l->returned, 3);
+                if (bccomp($left, '0', 3) <= 0 || bccomp($available, '0', 3) <= 0) {
+                    continue;
+                }
+                $take = bccomp($left, $available, 3) >= 0 ? $available : $left;
+                $priorCost = Decimal::money((string) DB::table('simple_return_lines')->where('delivery_line_id', $l->id)->sum('cost'));
+                $value = bccomp($take, $available, 3) === 0 ? bcsub($l->cost, $priorCost, 2) : Decimal::ratio($l->cost, $take, $l->quantity);
+                $kg = null;
+                if ($l->lot_id) {
+                    $lot = $ops->row('material_lots', $l->lot_id);
+                    $item = $ops->row('material_items', $lot->material_id);
+                    $ops->fail($item->unit === 'piece' && bccomp($take, bcadd($take, '0', 0), 3) !== 0, 'quantity', 'Return whole pieces.');
+                    $this->materialMove($r, $lot->id, $take, $value, 'customer_return');
+                    $asset = $ops->account('materials');
+                } else {
+                    $ops->fail(bccomp($take, bcadd($take, '0', 0), 3) !== 0, 'quantity', 'Return whole pieces.');
+                    $batch = $ops->row('inventory_batches', $l->batch_id);
+                    $ops->fail(! in_array($batch->status, ['raw', 'preserved']), 'delivery', 'This batch is in processing; complete the warehouse workflow first.');
+                    $priorKg = (string) DB::table('simple_return_lines')->where('delivery_line_id', $l->id)->sum('weight_kg');
+                    $kg = bccomp($take, $available, 3) === 0 ? bcsub($l->weight_kg, $priorKg, 3) : bcdiv(bcmul($l->weight_kg, $take, 9), $l->quantity, 3);
+                    $ops->movement($batch->id, (int) $take, $kg, $value, 'customer_return', 'return-'.$l->id);
+                    $asset = $ops->account($batch->status === 'raw' ? 'raw_inventory' : 'finished_inventory');
+                }
+                $journalLines[] = ['account_id' => $asset, 'debit' => $value, 'credit' => '0'];
+                $cost = bcadd($cost, $value, 2);
+                $returnLines[] = ['delivery_line_id' => $l->id, 'quantity' => $take, 'weight_kg' => $kg, 'cost' => $value];
+                $left = bcsub($left, $take, 3);
+            }
+            $journalLines[] = ['account_id' => $ops->account('cogs'), 'debit' => '0', 'credit' => $cost];
+            $j = $ops->journal('delivery_return', $d['date'], 'Return for '.$delivery->reference, $delivery->warehouse_id, $journalLines);
+            $event = $this->event($r, ($d['cancel'] ?? false) ? 'cancel' : 'return', 'delivery', $id, $delivery->warehouse_id, $d, ['quantity' => $quantity, 'credit' => $credit, 'refund' => $refund, 'cost' => $cost], $j);
+            foreach ($returnLines as $line) {
+                DB::table('simple_return_lines')->insert(['event_id' => $event, ...$line]);
+            }
+
+            return ['id' => $event];
+        }), 201);
+    }
+
+    private function materialMove(Request $r, int $lot, string $quantity, string $value, string $reason): void
+    {
+        DB::table('material_movements')->insert(['company_id' => $r->user()->company_id, 'lot_id' => $lot, 'quantity' => $quantity, 'value_aed' => $value, 'reason' => $reason, 'created_by' => $r->user()->id, 'created_at' => now()]);
+    }
+
+    public function cancelRecord(Request $r, string $type, int $id)
+    {
+        $ops = $this->ops($r, 'finance.reverse');
+        abort_unless(in_array($type, ['purchase', 'expense', 'work', 'employee-payment', 'receipt', 'supplier-payment']), 404);
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'reason' => 'required|string|min:5|max:2000']);
+
+        return response()->json($ops->execute('simple:cancel:'.$type.':'.$id, $d, function () use ($ops, $r, $type, $id, $d) {
+            $table = match ($type) {
+                'purchase' => 'simple_purchases','expense' => 'operation_costs','work' => 'work_entries','employee-payment' => 'employee_payments','receipt' => 'simple_delivery_receipts', 'supplier-payment' => 'supplier_payments'
+            };
+            $source = $ops->row($table, $id);
+            $ops->warehouse($source->warehouse_id);
+            $ops->fail($this->cancelled($type, $id), 'record', 'This record is already cancelled.');
+            $j = $source->journal_entry_id ?? null;
+            $date = $source->date ?? null;
+            if ($type === 'purchase') {
+                abort_unless($r->user()->canDo('operations.manage'), 403);
+                $lot = $ops->row('material_lots', $source->lot_id);
+                $date = $lot->date;
+                $j = $lot->journal_entry_id;
+                $ops->fail(DB::table('material_movements')->where('lot_id', $lot->id)->count() !== 1, 'purchase', 'Stock has moved. Return the stock or reverse dependent actions before cancelling this purchase.');
+                $ops->fail($source->supplier_invoice_id && (DB::table('supplier_payments')->whereNotIn('id', DB::table('simple_events')->where('source_type', 'supplier-payment')->where('kind', 'cancel')->select('source_id'))->where('invoice_id', $source->supplier_invoice_id)->exists() || DB::table('supplier_refunds')->where('invoice_id', $source->supplier_invoice_id)->exists()), 'purchase', 'Supplier settlement exists; this purchase cannot be cancelled.');
+                $b = Operations::materialBalance($lot->id);
+                $this->materialMove($r, $lot->id, bcsub('0', $b->quantity, 3), bcsub('0', $b->value_aed, 2), 'purchase_cancel');
+            }
+            if ($type === 'expense') {
+                $ops->fail($source->employee_id || $source->trip_id || $source->processing_id || $source->container_id || $source->bill_id, 'expense', 'Use the original workflow to correct allocated costs or payroll.');
+            }
+            if (in_array($type, ['work', 'employee-payment'])) {
+                abort_unless($r->user()->canDo('hr.pay'), 403);
+                if ($type === 'work') {
+                    $ops->fail(DB::table('payroll_line_earnings')->where('work_entry_id', $source->id)->where('active', true)->exists(), 'salary', 'This earning belongs to a payroll run. Cancel that payroll run before correcting the earning.');
+                    $cost = $ops->row('operation_costs', $source->cost_id);
+                    $ops->fail($cost->trip_id || $cost->processing_id || $cost->container_id, 'salary', 'Use the original workflow for allocated labour.');
+                    $j = $cost->journal_entry_id;
+                    $balance = $ops->employeeBalance($source->employee_id, $source->warehouse_id);
+                    $ops->fail(bccomp($source->amount, $balance['payable'], 2) > 0, 'salary', 'Cancel the associated salary payments first.');
+                } elseif ($source->kind === 'advance') {
+                    $balance = $ops->employeeBalance($source->employee_id, $source->warehouse_id);
+                    $ops->fail(bccomp($source->amount, $balance['advances'], 2) > 0, 'salary', 'This advance has been recovered; reverse its recovery first.');
+                }
+            }
+            if ($type === 'supplier-payment') {
+                $ops->fail(! DB::table('simple_purchases')->where('supplier_invoice_id', $source->invoice_id)->exists(), 'payment', 'Use supplier controls for this legacy invoice.');
+                $ops->fail(DB::table('supplier_refunds')->where('invoice_id', $source->invoice_id)->exists(), 'payment', 'Supplier refunds exist; reconcile the invoice before cancelling this payment.');
+            }
+            if ($type === 'receipt') {
+                $delivery = $ops->row('simple_deliveries', $source->delivery_id);
+                $ops->fail(DB::table('simple_events')->where('source_type', 'delivery')->where('source_id', $delivery->id)->exists(), 'receipt', 'This delivery has returns/cancellation. Correct the return/refund before changing its payment.');
+            }
+            if (in_array($type, ['work', 'employee-payment'])) {
+                $date = max($date, DB::table('employee_payments')->where('employee_id', $source->employee_id)->max('date') ?? $date);
+            }
+            $ops->fail($d['date'] < $date, 'date', 'Correction cannot precede the original record.');
+            $reverse = null;
+            if ($j) {
+                $original = $ops->row('journal_entries', $j);
+                $ops->fail(DB::table('journal_entries')->where('reverses_id', $j)->exists(), 'record', 'The original journal is already reversed.');
+                $lines = DB::table('journal_entry_lines')->where('journal_entry_id', $j)->get()->map(fn ($l) => ['account_id' => $l->account_id, 'warehouse_id' => $l->warehouse_id, 'debit' => (string) $l->credit, 'credit' => (string) $l->debit])->all();
+                $reverse = $ops->journal('correction_'.$type, $d['date'], 'Correction: '.$d['reason'], $source->warehouse_id, $lines);
+            }
+            $event = $this->event($r, 'cancel', $type, $id, $source->warehouse_id, $d, ['original_journal_id' => $j, 'amount' => $source->amount ?? '0'], $reverse);
+
+            return ['id' => $event];
+        }), 201);
+    }
+
+    public function stockAction(Request $r)
+    {
+        $ops = $this->ops($r, 'operations.manage');
+        $d = $r->validate([...$this->common(), 'stock_key' => ['required', 'regex:/^material:[1-9][0-9]*$/'], 'kind' => 'required|in:usage,loss,transfer,count', 'quantity' => 'required|numeric|min:0|max:99999999|decimal:0,3', 'total_cost' => $this->money(), 'reason' => 'required|string|min:5|max:2000', 'destination_warehouse_id' => 'nullable|integer']);
+        $d['warehouse_id'] = (int) $d['warehouse_id'];
+
+        return response()->json($ops->execute('simple:stock-action', $d, function () use ($r, $ops, $d) {
+            $w = $d['warehouse_id'];
+            $ops->warehouse($w);
+            if (in_array($d['kind'], ['count', 'loss'])) {
+                abort_unless($r->user()->canDo('operations.approve'), 403);
+            }
+            $item = $ops->row('material_items', (int) substr($d['stock_key'], 9));
+            $ops->fail($item->unit === 'piece' && bccomp((string) $d['quantity'], bcadd((string) $d['quantity'], '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
+            $lots = DB::table('material_lots')->where('company_id', $r->user()->company_id)->where('warehouse_id', $w)->where('material_id', $item->id)->orderBy('date')->orderBy('id')->get();
+            $balances = [];
+            $total = '0.000';
+            foreach ($lots as $lot) {
+                $b = Operations::materialBalance($lot->id);
+                $balances[$lot->id] = $b;
+                $total = bcadd($total, $b->quantity, 3);
+            }
+            $qty = $d['kind'] === 'count' ? bcsub($total, (string) $d['quantity'], 3) : (string) $d['quantity'];
+            $ops->fail(bccomp($qty, '0', 3) === 0, 'quantity', 'No stock change to record.');
+            $cost = '0.00';
+            $lines = [];
+            $destination = $d['destination_warehouse_id'] ?? null;
+            if ($d['kind'] === 'transfer') {
+                $ops->fail(! $destination || (int) $destination === $w, 'destination_warehouse_id', 'Select a different warehouse.');
+                $ops->warehouse((int) $destination);
+            }
+            $ops->fail($d['date'] < ($lots->max('date') ?? $d['date']), 'date', 'Stock action cannot precede receiving.');
+            if (bccomp($qty, '0', 3) < 0) {
+                abort_unless($r->user()->canDo('finance.post'), 403);
+                $positive = bcsub('0', $qty, 3);
+                $cost = $d['total_cost'];
+                $lot = $ops->insert('material_lots', ['warehouse_id' => $w, 'material_id' => $item->id, 'reference' => Numbering::next($r->user()->company_id, 'STK'), 'date' => $d['date'], 'journal_entry_id' => null]);
+                $this->materialMove($r, $lot, $positive, $cost, 'stock_count_gain');
+                $lines = $ops->pair($ops->account('materials'), $ops->account('operating_expense'), $cost);
+            } else {
+                $ops->fail(bccomp($qty, $total, 3) > 0, 'quantity', 'Not enough stock available.');
+                $left = $qty;
+                foreach ($lots as $lot) {
+                    $b = $balances[$lot->id];
+                    if (bccomp($left, '0', 3) <= 0) {
+                        break;
+                    }if (bccomp($b->quantity, '0', 3) <= 0) {
+                        continue;
+                    }
+                    $ops->fail($d['date'] < $lot->date, 'date', 'Stock action cannot precede receiving.');
+                    $take = bccomp($left, $b->quantity, 3) >= 0 ? $b->quantity : $left;
+                    $value = bccomp($take, $b->quantity, 3) === 0 ? $b->value_aed : Decimal::ratio($b->value_aed, $take, $b->quantity);
+                    $this->materialMove($r, $lot->id, bcsub('0', $take, 3), bcsub('0', $value, 2), 'stock_'.$d['kind']);
+                    if ($d['kind'] === 'transfer') {
+                        $child = $ops->insert('material_lots', ['warehouse_id' => (int) $destination, 'material_id' => $item->id, 'supplier_id' => $lot->supplier_id, 'reference' => Numbering::next($r->user()->company_id, 'STK'), 'date' => $d['date'], 'journal_entry_id' => null]);
+                        $this->materialMove($r, $child, $take, $value, 'warehouse_transfer');
+                    }
+                    $cost = bcadd($cost, $value, 2);
+                    $left = bcsub($left, $take, 3);
+                }
+                $lines = $ops->pair($ops->account('operating_expense'), $ops->account('materials'), $cost);
+                if ($d['kind'] === 'transfer') {
+                    $asset = $ops->account('materials');
+                    $clearing = $ops->account('warehouse_clearing');
+                    $lines = [['account_id' => $asset, 'warehouse_id' => $w, 'debit' => '0', 'credit' => $cost], ['account_id' => $clearing, 'warehouse_id' => $w, 'debit' => $cost, 'credit' => '0'], ['account_id' => $asset, 'warehouse_id' => (int) $destination, 'debit' => $cost, 'credit' => '0'], ['account_id' => $clearing, 'warehouse_id' => (int) $destination, 'debit' => '0', 'credit' => $cost]];
+                }
+            }
+            $j = $ops->journal('stock_'.$d['kind'], $d['date'], $d['reason'], $w, $lines);
+
+            return ['id' => $this->event($r, $d['kind'], 'material', $item->id, $w, $d, ['quantity' => $qty, 'cost' => $cost, 'destination_warehouse_id' => $destination], $j)];
+        }), 201);
+    }
+
+    public function history(Request $r)
+    {
+        $ops = $this->ops($r, 'finance.view');
+        $this->dates($r);
+        $ids = $this->warehouses($r);
+        $rows = $this->inDates(DB::table('simple_events')->where('company_id', $r->user()->company_id)->where(fn ($q) => $q->whereIn('warehouse_id', $ids)->when($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id'), fn ($q) => $q->orWhereNull('warehouse_id'))), $r)->when(! $r->user()->canDo('hr.view'), fn ($q) => $q->whereNotIn('source_type', ['work', 'employee-payment']))->orderByDesc('id')->get();
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function salaryHistory(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'hr.view');
+        $e = $ops->row('employees', $id);
+        $ops->warehouse($e->warehouse_id);
+        $this->dates($r);
+        $rows = [];
+        foreach (['work_entries' => 'work', 'employee_payments' => 'employee-payment'] as $table => $type) {
+            $entries = $this->inDates(DB::table($table)->where('employee_id', $id), $r)->orderBy('date')->get();
+            foreach ($entries as $x) {
+                $rows[] = ['id' => $x->id, 'source' => $type, 'date' => $x->date, 'description' => $type === 'work' ? $x->job_type : $x->kind, 'amount' => Decimal::money($x->amount), 'cancelled' => $this->cancelled($type, $x->id)];
+            }
+        }
+        usort($rows, fn ($a, $b) => strcmp($b['date'], $a['date']));
+
+        return response()->json(['employee' => $e->name, 'data' => $rows]);
+    }
+
+    public function cashbook(Request $r)
+    {
+        $this->ops($r, 'finance.view');
+        $this->dates($r);
+        $ids = $this->warehouses($r);
+        $q = DB::table('journal_entry_lines as l')->join('journal_entries as j', 'j.id', '=', 'l.journal_entry_id')->join('accounts as a', 'a.id', '=', 'l.account_id')->where('j.company_id', $r->user()->company_id)->whereIn('a.system_key', ['cash', 'bank'])->where(fn ($q) => $q->whereIn('l.warehouse_id', $ids)->when($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id'), fn ($q) => $q->orWhereNull('l.warehouse_id')));
+        $balances = (clone $q)->when($r->filled('to'), fn ($q) => $q->where('j.date', '<=', $r->input('to')))->selectRaw('a.id,a.name,ROUND(SUM(l.debit-l.credit),2) as balance')->groupBy('a.id', 'a.name')->get();
+        $balanceMap = $balances->keyBy('id');
+        $balances = DB::table('accounts')->where('company_id', $r->user()->company_id)->whereIn('system_key', ['cash', 'bank'])->get()->map(fn ($a) => ['id' => $a->id, 'name' => $a->name, 'balance' => Decimal::money((string) ($balanceMap->get($a->id)?->balance ?? '0'))]);
+        $opening = (clone $q)->where('j.date', '<', $r->input('from', '0001-01-01'))->selectRaw('a.id,a.name,ROUND(SUM(l.debit-l.credit),2) as balance')->groupBy('a.id', 'a.name')->get();
+        $rows = $this->inDates($q, $r, 'j.date')->select('l.id', 'j.date', 'j.description', 'j.reference', 'a.name as account', 'l.account_id', 'l.warehouse_id', 'l.debit', 'l.credit')->orderByDesc('j.date')->orderByDesc('l.id')->get();
+        $matches = DB::table('simple_events')->where('company_id', $r->user()->company_id)->where('source_type', 'bank-line')->orderBy('id')->get()->keyBy('source_id');
+        foreach ($rows as $x) {
+            $x->statement_reference = isset($matches[$x->id]) && $matches[$x->id]->kind === 'bank-match' ? json_decode($matches[$x->id]->payload, true)['reference'] : null;
+        }
+
+        return response()->json(['balances' => $balances, 'opening' => $opening, 'data' => $rows]);
+    }
+
+    public function matchBank(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'reference' => 'required|string|max:100', 'amount' => $this->money(true)]);
+
+        return response()->json($ops->execute('simple:bank-match:'.$id, $d, function () use ($r, $ops, $id, $d) {
+            $line = DB::table('journal_entry_lines as l')->join('journal_entries as j', 'j.id', '=', 'l.journal_entry_id')->join('accounts as a', 'a.id', '=', 'l.account_id')->where('l.id', $id)->where('j.company_id', $r->user()->company_id)->whereIn('a.system_key', ['cash', 'bank'])->select('l.*', 'j.date')->first();
+            abort_unless($line, 404);
+            if ($line->warehouse_id) {
+                $ops->warehouse($line->warehouse_id);
+            } else {
+                abort_unless($r->user()->isSuperAdmin(), 403);
+            }
+            $ops->fail(DB::table('simple_events')->where('source_type', 'bank-line')->where('source_id', $id)->orderByDesc('id')->value('kind') === 'bank-match', 'record', 'This ledger line is already matched.');
+            $ops->fail(bccomp($d['amount'], bcadd($line->debit, $line->credit, 2), 2) !== 0, 'amount', 'Statement amount must match the ledger line.');
+            $ops->fail($d['date'] < $line->date, 'date', 'Statement date cannot precede the book entry.');
+            $event = $ops->insert('simple_events', ['kind' => 'bank-match', 'source_type' => 'bank-line', 'source_id' => $id, 'warehouse_id' => $line->warehouse_id, 'date' => $d['date'], 'reason' => 'Statement match', 'payload' => json_encode(['reference' => $d['reference'], 'amount' => $d['amount']]), 'created_by' => $r->user()->id]);
+            Audit::record('bank_matched', 'journal_entry_lines', $id);
+
+            return ['id' => $event];
+        }), 201);
+    }
+
+    public function dailyExport(Request $r, string $resource, string $format)
+    {
+        abort_unless(in_array($format, ['pdf', 'xlsx']), 404);
+        $this->dates($r);
+        $permission = $resource === 'stock' ? 'operations.view' : ($resource === 'salary' ? 'hr.view' : 'finance.view');
+        $this->ops($r, $permission);
+        if ($format === 'xlsx' && $resource !== 'salary') {
+            abort_unless($r->user()->canDo('finance.export'), 403);
+        }
+        $rows = [];
+        $title = '';
+        if ($resource === 'stock') {
+            $title = 'Current warehouse stock';
+            $rows[] = ['Item', 'Warehouse', 'Unit', 'Received', 'Delivered', 'Available', ...($r->user()->canDo('finance.view') ? ['Value AED'] : [])];
+            foreach ($this->stock($r)->getData(true)['data'] as $x) {
+                $rows[] = [$x['name'], $x['warehouse'], $x['unit'], $x['received'], $x['delivered'], $x['available'], ...($r->user()->canDo('finance.view') ? [$x['value_aed']] : [])];
+            }
+        } elseif ($resource === 'invoice') {
+            $ops = new Operations($r->user());
+            $delivery = $ops->row('simple_deliveries', $r->integer('id'));
+            $ops->warehouse($delivery->warehouse_id);
+            $m = $this->deliveryMoney($delivery);
+            $title = 'Invoice '.$delivery->reference;
+            $company = DB::table('companies')->where('id', $r->user()->company_id)->first();
+            $rows = [[$company->name], ['Date', $delivery->date], ['Customer', $delivery->customer_id ? DB::table('customers')->where('id', $delivery->customer_id)->value('name') : 'Unregistered customer'], ['Destination', $delivery->destination], ['Item', 'Quantity', 'Unit']];
+            foreach (DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('delivery_id', $delivery->id)->select('i.name', 'i.unit', 'b.reference', 'x.quantity')->get() as $x) {
+                $rows[] = [$x->name ?? $x->reference, $x->quantity, $x->unit ?? 'piece'];
+            }
+            $rows[] = ['Original sale AED', $delivery->sale_amount];
+            $rows[] = ['Credits AED', $m['credit']];
+            $rows[] = ['Net sale AED', $m['net_sale']];
+            $rows[] = ['Net paid AED', $m['paid']];
+            $rows[] = ['Due AED', $m['due']];
+        } elseif ($resource === 'salary') {
+            $ops = new Operations($r->user());
+            $employee = $ops->row('employees', $r->integer('id'));
+            $ops->warehouse($employee->warehouse_id);
+            $title = 'Salary statement: '.$employee->name;
+            $rows = [['Period', $r->input('from', 'All dates'), $r->input('to', 'Present')], ['Date', 'Entry', 'Amount AED', 'Status']];
+            foreach ($this->salaryHistory($r, $employee->id)->getData(true)['data'] as $x) {
+                $rows[] = [$x['date'], $x['description'], $x['amount'], $x['cancelled'] ? 'Cancelled' : 'Recorded'];
+            }$b = $ops->employeeBalance($employee->id, $employee->warehouse_id);
+            $rows[] = ['Current outstanding AED', $b['payable']];
+            $rows[] = ['Current advances AED', $b['advances']];
+        } elseif (in_array($resource, ['expenses', 'deliveries', 'purchases', 'cashbook', 'customer-balances'])) {
+            $title = ucfirst($resource).' — '.$r->input('from', 'all dates').' to '.$r->input('to', 'present');
+            $data = ($resource === 'customer-balances' ? $this->customerBalances($r) : $this->$resource($r))->getData(true)['data'];
+            $cols = match ($resource) {
+                'expenses' => ['date', 'reference', 'description', 'category', 'warehouse', 'amount', 'cancelled'],'deliveries' => ['date', 'reference', 'customer', 'warehouse', 'destination', 'sale_amount', 'amount_due', 'cancelled'],'customer-balances' => ['customer', 'net_sales', 'net_paid', 'amount_due'],
+                'purchases' => ['date', 'reference', 'supplier', 'name', 'invoice_reference', 'amount', 'amount_due', 'cancelled'],default => ['date', 'reference', 'account', 'description', 'debit', 'credit', 'statement_reference']
+            };
+            $rows[] = $cols;
+            foreach ($data as $x) {
+                $rows[] = array_map(fn ($col) => is_bool($x[$col] ?? null) ? ($x[$col] ? 'Yes' : 'No') : ($x[$col] ?? ''), $cols);
+            }
+        } else {
+            abort(404);
+        }
+        $content = $format === 'pdf' ? DocumentExport::pdf($title, $rows) : DocumentExport::xlsx($rows);
+
+        return response($content)->header('Content-Type', $format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')->header('Content-Disposition', 'attachment; filename="'.$resource.'.'.$format.'"')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function paymentHistory(Request $r, string $type, int $id)
+    {
+        $ops = $this->ops($r, 'finance.view');
+        abort_unless(in_array($type, ['delivery', 'purchase']), 404);
+        $this->dates($r);
+        $source = $ops->row($type === 'delivery' ? 'simple_deliveries' : 'simple_purchases', $id);
+        $ops->warehouse($source->warehouse_id);
+        $q = DB::table($type === 'delivery' ? 'simple_delivery_receipts' : 'supplier_payments');
+        $q = $type === 'delivery' ? $q->where('delivery_id', $id) : $q->where('invoice_id', $source->supplier_invoice_id ?? 0);
+        $rows = $this->inDates($q, $r)->orderByDesc('date')->get();
+        foreach ($rows as $x) {
+            $x->source = $type === 'delivery' ? 'receipt' : 'supplier-payment';
+            $x->cancelled = $this->cancelled($x->source, $x->id);
+            $x->description = $type === 'delivery' ? 'Customer payment' : 'Supplier payment';
+        }
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function customerBalances(Request $r)
+    {
+        $this->ops($r, 'finance.view');
+        $ids = $this->warehouses($r);
+        $company = $r->user()->company_id;
+        $groups = [];
+        foreach (DB::table('simple_deliveries')->where('company_id', $company)->whereIn('warehouse_id', $ids)->get() as $d) {
+            $key = $d->customer_id ?? 0;
+            $groups[$key] ??= ['id' => $key, 'customer' => $key ? DB::table('customers')->where('id', $key)->value('name') : 'Unregistered customer', 'net_sales' => '0.00', 'net_paid' => '0.00', 'amount_due' => '0.00'];
+            $m = $this->deliveryMoney($d);
+            $groups[$key]['net_sales'] = bcadd($groups[$key]['net_sales'], $m['net_sale'], 2);
+            $groups[$key]['net_paid'] = bcadd($groups[$key]['net_paid'], $m['paid'], 2);
+            $groups[$key]['amount_due'] = bcadd($groups[$key]['amount_due'], $m['due'], 2);
+        }
+
+        return response()->json(['data' => array_values($groups), 'scope' => 'Daily deliveries only; container sales remain in Full ERP.']);
+    }
+
+    public function statementCheck(Request $r)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        abort_unless($r->user()->isSuperAdmin(), 403);
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'account_id' => 'required|integer', 'reference' => 'required|string|max:100', 'statement_balance' => ['required', 'string', 'regex:/^-?(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/']]);
+
+        return response()->json($ops->execute('simple:statement-check', $d, function () use ($r, $ops, $d) {
+            $a = $ops->row('accounts', $d['account_id']);
+            $ops->fail(! in_array($a->system_key, ['cash', 'bank']), 'account_id', 'Choose cash or bank.');
+            $book = Decimal::money((string) (DB::table('journal_entry_lines as l')->join('journal_entries as j', 'j.id', '=', 'l.journal_entry_id')->where('j.company_id', $r->user()->company_id)->where('l.account_id', $a->id)->where('j.date', '<=', $d['date'])->selectRaw('ROUND(COALESCE(SUM(l.debit-l.credit),0),2) as balance')->value('balance') ?? '0'));
+            $difference = bcsub($d['statement_balance'], $book, 2);
+            $payload = ['reference' => $d['reference'], 'account' => $a->name, 'book_balance' => $book, 'statement_balance' => $d['statement_balance'], 'difference' => $difference];
+            $id = $ops->insert('simple_events', ['kind' => 'statement-check', 'source_type' => 'account', 'source_id' => $a->id, 'warehouse_id' => null, 'date' => $d['date'], 'reason' => 'Statement '.$d['reference'].'; difference AED '.$difference, 'payload' => json_encode($payload), 'created_by' => $r->user()->id]);
+            Audit::record('statement_checked', 'accounts', $a->id, $payload);
+
+            return ['id' => $id, ...$payload];
+        }), 201);
+    }
+
+    public function unmatchBank(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'reason' => 'required|string|min:5|max:2000']);
+
+        return response()->json($ops->execute('simple:bank-unmatch:'.$id, $d, function () use ($ops, $r, $id, $d) {
+            $line = DB::table('journal_entry_lines as l')->join('journal_entries as j', 'j.id', '=', 'l.journal_entry_id')->where('l.id', $id)->where('j.company_id', $r->user()->company_id)->select('l.*', 'j.date')->first();
+            abort_unless($line, 404);
+            if ($line->warehouse_id) {
+                $ops->warehouse($line->warehouse_id);
+            } else {
+                abort_unless($r->user()->isSuperAdmin(), 403);
+            }
+            $latest = DB::table('simple_events')->where('source_type', 'bank-line')->where('source_id', $id)->orderByDesc('id')->first();
+            $ops->fail(! $latest || $latest->kind !== 'bank-match', 'record', 'This ledger line is not currently matched.');
+            $ops->fail($d['date'] < $latest->date, 'date', 'Unmatching cannot precede statement matching.');
+            $event = $ops->insert('simple_events', ['kind' => 'bank-unmatch', 'source_type' => 'bank-line', 'source_id' => $id, 'warehouse_id' => $line->warehouse_id, 'date' => $d['date'], 'reason' => $d['reason'], 'payload' => json_encode(['match_id' => $latest->id]), 'created_by' => $r->user()->id]);
+            Audit::record('bank_unmatched', 'journal_entry_lines', $id);
+
+            return ['id' => $event];
+        }), 201);
+    }
+}

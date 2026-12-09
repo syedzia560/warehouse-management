@@ -22,7 +22,7 @@ class DeploymentCheck extends Command
         try {
             DB::connection()->getPdo();
             $add('Database', true, 'Connected');
-            $add('Migrations', Schema::hasTable('data_imports') && Schema::hasTable('simple_deliveries'), 'Import and simple delivery schema required');
+            $add('Migrations', Schema::hasTable('data_imports') && Schema::hasTable('simple_deliveries') && Schema::hasTable('simple_events'), 'Import and simple delivery schema required');
         } catch (\Throwable) {
             $add('Database', false, 'Connection unavailable; verify deployment secrets and network.');
         }

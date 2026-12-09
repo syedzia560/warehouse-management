@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\DailyAccounts;
 use App\Services\Audit;
 use App\Services\Decimal;
 use App\Services\Numbering;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 class SimpleController extends Controller
 {
+    use DailyAccounts;
+
     private function ops(Request $r, string $permission): Operations
     {
         abort_unless($r->user()->company_id && $r->user()->canDo($permission), 403);
@@ -48,7 +51,7 @@ class SimpleController extends Controller
         $ids = $this->warehouses($r);
         $company = $r->user()->company_id;
         $finance = $r->user()->canDo('finance.view');
-        $material = DB::table('material_lots as l')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('material_movements as m', 'm.lot_id', '=', 'l.id')->where('l.company_id', $company)->whereIn('l.warehouse_id', $ids)->selectRaw('i.id as item_id,i.name,i.unit,l.warehouse_id,w.name as warehouse,ROUND(COALESCE(SUM(m.quantity),0),3) as available,ROUND(COALESCE(SUM(m.value_aed),0),2) as value_aed,COALESCE(SUM(CASE WHEN m.quantity>0 THEN m.quantity ELSE 0 END),0) as received')->groupBy('i.id', 'i.name', 'i.unit', 'l.warehouse_id', 'w.name')->get();
+        $material = DB::table('material_lots as l')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('material_movements as m', 'm.lot_id', '=', 'l.id')->where('l.company_id', $company)->whereIn('l.warehouse_id', $ids)->selectRaw('i.id as item_id,i.name,i.unit,l.warehouse_id,w.name as warehouse,ROUND(COALESCE(SUM(m.quantity),0),3) as available,ROUND(COALESCE(SUM(m.value_aed),0),2) as value_aed,COALESCE(SUM(CASE WHEN m.reason=\'purchase_cancel\' OR (m.quantity>0 AND m.reason!=\'customer_return\') THEN m.quantity ELSE 0 END),0) as received')->groupBy('i.id', 'i.name', 'i.unit', 'l.warehouse_id', 'w.name')->get();
         $delivered = DB::table('simple_delivery_lines as x')->join('simple_deliveries as d', 'd.id', '=', 'x.delivery_id')->join('material_lots as l', 'l.id', '=', 'x.lot_id')->where('d.company_id', $company)->whereIn('d.warehouse_id', $ids)->selectRaw('l.material_id,d.warehouse_id,SUM(x.quantity) as quantity')->groupBy('l.material_id', 'd.warehouse_id')->get()->keyBy(fn ($x) => $x->warehouse_id.':'.$x->material_id);
         $rows = [];
         foreach ($material as $m) {
@@ -78,11 +81,19 @@ class SimpleController extends Controller
             }
         }
 
+        $returns = DB::table('simple_return_lines as r')->join('simple_delivery_lines as x', 'x.id', '=', 'r.delivery_line_id')->join('simple_deliveries as d', 'd.id', '=', 'x.delivery_id')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->where('d.company_id', $company)->whereIn('d.warehouse_id', $ids)->selectRaw('d.warehouse_id,l.material_id,x.batch_id,SUM(r.quantity) as quantity')->groupBy('d.warehouse_id', 'l.material_id', 'x.batch_id')->get()->keyBy(fn ($x) => $x->warehouse_id.':'.($x->batch_id ? 'batch:'.$x->batch_id : 'material:'.$x->material_id));
+        foreach ($rows as &$row) {
+            $returned = $returns->get($row['warehouse_id'].':'.$row['key']);
+            $row['delivered'] = bcsub($row['delivered'], (string) ($returned?->quantity ?? '0'), 3);
+        }
+        unset($row);
+
         return response()->json(['data' => $rows]);
     }
 
     public function summary(Request $r)
     {
+        $this->dates($r);
         $this->ops($r, 'dashboard.view');
         $ids = $this->warehouses($r);
         $result = ['stock' => [], 'finance' => null, 'salary_paid' => null, 'salary_due' => null];
@@ -125,7 +136,7 @@ class SimpleController extends Controller
     public function receive(Request $r)
     {
         $ops = $this->ops($r, 'operations.manage');
-        $d = $r->validate([...$this->common(), 'name' => 'required|string|max:255', 'unit' => 'required|in:piece,kg,bag,litre', 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'total_cost' => $this->money(), 'funding_account_id' => 'nullable|integer']);
+        $d = $r->validate([...$this->common(), 'supplier_id' => 'nullable|integer', 'invoice_reference' => 'nullable|string|max:100', 'due_on' => 'nullable|date_format:Y-m-d|after_or_equal:date', 'name' => 'required|string|max:255', 'unit' => 'required|in:piece,kg,bag,litre', 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'total_cost' => $this->money(), 'funding_account_id' => 'nullable|integer']);
         $d['warehouse_id'] = (int) $d['warehouse_id'];
 
         return response()->json($ops->execute('simple:receive', $d, function () use ($ops, $d, $r) {
@@ -134,13 +145,31 @@ class SimpleController extends Controller
             $ops->fail($item && ($item->unit !== $d['unit'] || ! $item->active), 'unit', 'Use the existing item’s unit, or choose a different item name.');
             $ops->fail($d['unit'] === 'piece' && bccomp((string) $d['quantity'], bcadd((string) $d['quantity'], '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
             $itemId = $item?->id ?? $ops->insert('material_items', ['name' => $d['name'], 'unit' => $d['unit'], 'kind' => 'other', 'reorder_level' => '0', 'active' => true]);
+            if (bccomp($d['total_cost'], '0', 2) > 0) {
+                abort_unless($r->user()->canDo('finance.post'), 403);
+            }
+            $supplier = $d['supplier_id'] ?? null;
+            if ($supplier) {
+                $partner = $ops->row('suppliers', (int) $supplier);
+                $ops->fail(! $partner->active, 'supplier_id', 'Choose an active supplier.');
+            }
             $funding = $d['funding_account_id'] ?? null;
+            $ops->fail(! $funding && bccomp($d['total_cost'], '0', 2) > 0 && (! $supplier || empty($d['invoice_reference'])), 'supplier_id', 'Unpaid purchases need a supplier and invoice reference.');
+            if ($supplier && ! empty($d['invoice_reference'])) {
+                $ops->fail(DB::table('simple_purchases as p')->join('material_lots as l', 'l.id', '=', 'p.lot_id')->where('p.company_id', $r->user()->company_id)->where('l.supplier_id', $supplier)->where('p.invoice_reference', $d['invoice_reference'])->exists() || DB::table('supplier_invoices')->where('company_id', $r->user()->company_id)->where('supplier_id', $supplier)->where('reference', $d['invoice_reference'])->exists(), 'invoice_reference', 'This supplier invoice is already recorded.');
+            }
             if ($funding || bccomp((string) $d['total_cost'], '0', 2) > 0) {
                 abort_unless($r->user()->canDo('finance.post'), 403);
             }
             $j = $ops->journal('simple_stock_in', $d['date'], 'Stock received: '.$d['name'], $d['warehouse_id'], $ops->pair($ops->account('materials'), $ops->funding($funding), (string) $d['total_cost']));
-            $id = $ops->insert('material_lots', ['warehouse_id' => $d['warehouse_id'], 'material_id' => $itemId, 'reference' => Numbering::next($r->user()->company_id, 'STK'), 'date' => $d['date'], 'journal_entry_id' => $j]);
+            $id = $ops->insert('material_lots', ['warehouse_id' => $d['warehouse_id'], 'supplier_id' => $supplier, 'material_id' => $itemId, 'reference' => Numbering::next($r->user()->company_id, 'STK'), 'date' => $d['date'], 'journal_entry_id' => $j]);
             DB::table('material_movements')->insert(['company_id' => $r->user()->company_id, 'lot_id' => $id, 'quantity' => $d['quantity'], 'value_aed' => $d['total_cost'], 'reason' => 'purchase', 'created_by' => $r->user()->id, 'created_at' => now()]);
+            $invoice = null;
+            if (! $funding && bccomp($d['total_cost'], '0', 2) > 0) {
+                $invoice = $ops->insert('supplier_invoices', ['warehouse_id' => $d['warehouse_id'], 'supplier_id' => $supplier, 'reference' => $d['invoice_reference'], 'date' => $d['date'], 'due_on' => $d['due_on'] ?? $d['date'], 'amount' => $d['total_cost']]);
+                DB::table('supplier_invoice_matches')->insert(['invoice_id' => $invoice, 'material_lot_id' => $id, 'amount' => $d['total_cost']]);
+            }
+            $ops->insert('simple_purchases', ['warehouse_id' => $d['warehouse_id'], 'lot_id' => $id, 'supplier_invoice_id' => $invoice, 'invoice_reference' => $d['invoice_reference'] ?? null, 'due_on' => $d['due_on'] ?? null, 'funding_account_id' => $funding, 'amount' => $d['total_cost'], 'created_by' => $r->user()->id]);
             Audit::record('stock_received', 'material_lots', $id);
 
             return ['id' => $id];
@@ -150,12 +179,16 @@ class SimpleController extends Controller
     public function deliver(Request $r)
     {
         $ops = $this->ops($r, 'operations.manage');
-        $d = $r->validate([...$this->common(), 'stock_key' => ['required', 'string', 'regex:/^(material|batch):[1-9][0-9]*$/'], 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'weight_kg' => 'nullable|numeric|gt:0|max:99999999|decimal:0,3', 'destination' => 'required|string|max:255', 'notes' => 'nullable|string|max:2000', 'sale_amount' => $this->money(), 'paid' => 'required|boolean', 'funding_account_id' => 'nullable|integer']);
+        $d = $r->validate([...$this->common(), 'stock_key' => ['required', 'string', 'regex:/^(material|batch):[1-9][0-9]*$/'], 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'weight_kg' => 'nullable|numeric|gt:0|max:99999999|decimal:0,3', 'customer_id' => 'nullable|integer', 'destination' => 'required|string|max:255', 'notes' => 'nullable|string|max:2000', 'sale_amount' => $this->money(), 'paid' => 'required|boolean', 'funding_account_id' => 'nullable|integer']);
         $d['warehouse_id'] = (int) $d['warehouse_id'];
 
         return response()->json($ops->execute('simple:deliver', $d, function () use ($ops, $d, $r) {
             $w = $d['warehouse_id'];
             $ops->warehouse($w);
+            if (! empty($d['customer_id'])) {
+                $partner = $ops->row('customers', (int) $d['customer_id']);
+                $ops->fail(! $partner->active, 'customer_id', 'Choose an active customer.');
+            }
             [$kind,$source] = explode(':', $d['stock_key']);
             $lines = [];
             $cost = '0.00';
@@ -191,7 +224,7 @@ class SimpleController extends Controller
                 $ops->fail(bccomp($remaining, '0', 3) > 0, 'quantity', 'Not enough stock available.');
                 $account = $ops->account('materials');
             }
-            $id = $ops->insert('simple_deliveries', ['warehouse_id' => $w, 'reference' => Numbering::next($r->user()->company_id, 'DEL'), 'date' => $d['date'], 'destination' => $d['destination'], 'notes' => $d['notes'] ?? null, 'sale_amount' => $d['sale_amount'], 'stock_cost' => $cost, 'created_by' => $r->user()->id]);
+            $id = $ops->insert('simple_deliveries', ['warehouse_id' => $w, 'reference' => Numbering::next($r->user()->company_id, 'DEL'), 'date' => $d['date'], 'customer_id' => $d['customer_id'] ?? null, 'destination' => $d['destination'], 'notes' => $d['notes'] ?? null, 'sale_amount' => $d['sale_amount'], 'stock_cost' => $cost, 'created_by' => $r->user()->id]);
             foreach ($lines as $line) {
                 DB::table('simple_delivery_lines')->insert(['delivery_id' => $id, ...$line]);
             }
@@ -213,9 +246,10 @@ class SimpleController extends Controller
     {
         $delivery = $ops->row('simple_deliveries', $id);
         $ops->warehouse($delivery->warehouse_id);
-        $paid = (string) DB::table('simple_delivery_receipts')->where('delivery_id', $id)->sum('amount');
-        $ops->fail($d['date'] < $delivery->date, 'date', 'Payment cannot precede delivery.');
-        $ops->fail(bccomp(bcadd($paid, $d['amount'], 2), (string) $delivery->sale_amount, 2) > 0, 'amount', 'Payment exceeds the amount due.');
+        $ops->fail($this->cancelled('delivery', $id), 'delivery', 'This delivery is cancelled.');
+        $money = $this->deliveryMoney($delivery);
+        $ops->fail($d['date'] < max($delivery->date, DB::table('simple_events')->where('source_type', 'delivery')->where('source_id', $id)->max('date') ?? $delivery->date), 'date', 'Payment cannot precede delivery or its latest return.');
+        $ops->fail(bccomp($d['amount'], $money['due'], 2) > 0, 'amount', 'Payment exceeds the amount due.');
         $ops->fail(empty($d['funding_account_id']), 'funding_account_id', 'Select cash or bank.');
         $j = $ops->journal('simple_delivery_payment', $d['date'], 'Payment for delivery '.$delivery->reference, $delivery->warehouse_id, $ops->pair($ops->funding((int) $d['funding_account_id']), $ops->account('receivable'), $d['amount']));
         $payment = $ops->insert('simple_delivery_receipts', ['warehouse_id' => $delivery->warehouse_id, 'delivery_id' => $id, 'date' => $d['date'], 'amount' => $d['amount'], 'funding_account_id' => $d['funding_account_id'], 'journal_entry_id' => $j]);
@@ -247,10 +281,15 @@ class SimpleController extends Controller
                 $lines = $deliveryLines->get($d->id, collect());
                 $d->items = $lines->map(fn ($l) => ['name' => $l->name ?? $l->batch, 'quantity' => (string) $l->quantity, 'unit' => $l->unit ?? 'piece']);
                 $d->source = 'simple';
+                $d->customer = $d->customer_id ? DB::table('customers')->where('id', $d->customer_id)->value('name') : null;
+                $d->cancelled = $this->cancelled('delivery', $d->id);
                 $paid = (string) ($deliveryPaid->get($d->id)?->paid ?? '0');
-                $d->amount_due = bcsub((string) $d->sale_amount, $paid, 2);
+                $money = $this->deliveryMoney($d);
+                $d->amount_due = $money['due'];
+                $d->credited = $money['credit'];
+                $d->net_sale = $money['net_sale'];
                 if (! $finance) {
-                    unset($d->sale_amount,$d->stock_cost,$d->amount_due);
+                    unset($d->sale_amount,$d->stock_cost,$d->amount_due,$d->credited,$d->net_sale);
                 }
                 $rows[] = $d;
             }
@@ -268,6 +307,8 @@ class SimpleController extends Controller
                 $rows[] = $c;
             }
         }
+        $this->dates($r);
+        $rows = array_values(array_filter($rows, fn ($x) => (! $r->filled('from') || $x->date >= $r->input('from')) && (! $r->filled('to') || $x->date <= $r->input('to'))));
         usort($rows, fn ($a, $b) => strcmp((string) ($b->date ?? ''), (string) ($a->date ?? '')));
 
         return response()->json(['data' => $rows]);
@@ -277,12 +318,22 @@ class SimpleController extends Controller
     {
         $this->ops($r, 'finance.view');
         $ids = $this->warehouses($r);
-        $rows = DB::table('operation_costs as c')->leftJoin('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->select('c.id', 'c.reference', 'c.date', 'c.description', 'c.category', 'c.amount', 'w.name as warehouse')->get()->all();
+        $rows = DB::table('operation_costs as c')->leftJoin('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->select('c.id', 'c.warehouse_id', 'c.employee_id', 'c.trip_id', 'c.processing_id', 'c.container_id', 'c.bill_id', 'c.reference', 'c.date', 'c.description', 'c.category', 'c.amount', 'w.name as warehouse')->get()->all();
+        foreach ($rows as $x) {
+            $x->source = 'expense';
+            $x->cancelled = $this->cancelled('expense', $x->id) || DB::table('work_entries as w')->join('simple_events as e', 'e.source_id', '=', 'w.id')->where('w.cost_id', $x->id)->where('e.source_type', 'work')->where('e.kind', 'cancel')->exists();
+            $x->can_cancel = ! $x->employee_id && ! $x->trip_id && ! $x->processing_id && ! $x->container_id && ! $x->bill_id;
+        }
         foreach (DB::table('expenses as e')->join('journal_entries as j', 'j.id', '=', 'e.journal_entry_id')->leftJoin('warehouses as w', 'w.id', '=', 'j.warehouse_id')->where('e.company_id', $r->user()->company_id)->where(fn ($q) => $q->whereIn('j.warehouse_id', $ids)->when($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id'), fn ($q) => $q->orWhereNull('j.warehouse_id')))->select('e.id', 'j.date', 'e.description', 'e.amount', 'w.name as warehouse')->get() as $e) {
             $e->reference = 'EXP-'.$e->id;
             $e->category = 'General';
+            $e->source = 'legacy-expense';
+            $e->can_cancel = false;
+            $e->cancelled = false;
             $rows[] = $e;
         }
+        $this->dates($r);
+        $rows = array_values(array_filter($rows, fn ($x) => (! $r->filled('from') || $x->date >= $r->input('from')) && (! $r->filled('to') || $x->date <= $r->input('to'))));
         usort($rows, fn ($a, $b) => strcmp((string) ($b->date ?? ''), (string) ($a->date ?? '')));
 
         return response()->json(['data' => $rows]);
@@ -306,8 +357,8 @@ class SimpleController extends Controller
         }
         $empIds = $employees->pluck('id')->all();
         $whIds = $employees->pluck('warehouse_id')->unique()->values()->all();
-        $accruedMap = DB::table('work_entries')->whereIn('employee_id', $empIds)->whereIn('warehouse_id', $whIds)->selectRaw('warehouse_id, employee_id, COALESCE(SUM(amount),0) as accrued')->groupBy('warehouse_id', 'employee_id')->get()->keyBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
-        $paymentRows = DB::table('employee_payments')->whereIn('employee_id', $empIds)->whereIn('warehouse_id', $whIds)->selectRaw('warehouse_id, employee_id, kind, COALESCE(SUM(amount),0) as total')->groupBy('warehouse_id', 'employee_id', 'kind')->get()->groupBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
+        $accruedMap = DB::table('work_entries')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'work')->select('source_id'))->whereIn('employee_id', $empIds)->whereIn('warehouse_id', $whIds)->selectRaw('warehouse_id, employee_id, COALESCE(SUM(amount),0) as accrued')->groupBy('warehouse_id', 'employee_id')->get()->keyBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
+        $paymentRows = DB::table('employee_payments')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'employee-payment')->select('source_id'))->whereIn('employee_id', $empIds)->whereIn('warehouse_id', $whIds)->selectRaw('warehouse_id, employee_id, kind, COALESCE(SUM(amount),0) as total')->groupBy('warehouse_id', 'employee_id', 'kind')->get()->groupBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
         $deductionMap = DB::table('payroll_lines as l')->join('payroll_runs as r', 'r.id', '=', 'l.run_id')->whereIn('l.employee_id', $empIds)->whereIn('r.warehouse_id', $whIds)->where('r.status', 'posted')->selectRaw('r.warehouse_id, l.employee_id, COALESCE(SUM(l.deductions),0) as deductions')->groupBy('r.warehouse_id', 'l.employee_id')->get()->keyBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
         $rows = [];
         foreach ($employees as $e) {
@@ -362,7 +413,7 @@ class SimpleController extends Controller
                 return $ops->employeePayment([...$d, 'kind' => 'wages', 'amount' => $d['paid_amount']]);
             }
             $month = substr($d['date'], 0, 7);
-            $has = DB::table('work_entries')->where('employee_id', $e->id)->where('warehouse_id', $e->warehouse_id)->where('basis', 'monthly')->whereBetween('date', [$month.'-01', Carbon::parse($d['date'])->endOfMonth()->toDateString()])->exists();
+            $has = DB::table('work_entries')->whereNotIn('id', DB::table('simple_events')->where('kind', 'cancel')->where('source_type', 'work')->select('source_id'))->where('employee_id', $e->id)->where('warehouse_id', $e->warehouse_id)->where('basis', 'monthly')->whereBetween('date', [$month.'-01', Carbon::parse($d['date'])->endOfMonth()->toDateString()])->exists();
             if (! $has) {
                 $ops->fail(bccomp($d['salary_amount'], '0', 2) <= 0, 'salary_amount', 'Enter the salary for this month.');
                 $result['work_id'] = $ops->work([...$d, 'job_type' => 'Salary', 'basis' => 'monthly', 'quantity' => '1', 'rate' => $d['salary_amount']])['id'];

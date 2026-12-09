@@ -4537,6 +4537,424 @@
           }
         ]
       }
+    },
+    "/simple/cashbook": {
+      "get": {
+        "summary": "cashbook",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/cashbook/{id}/match": {
+      "post": {
+        "summary": "matchBank",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/cashbook/{id}/unmatch": {
+      "post": {
+        "summary": "unmatchBank",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/corrections/{type}/{id}": {
+      "post": {
+        "summary": "cancelRecord",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/customer-balances": {
+      "get": {
+        "summary": "customerBalances",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/deliveries": {
+      "get": {
+        "summary": "deliveries",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      },
+      "post": {
+        "summary": "deliver",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/deliveries/{id}/payment": {
+      "post": {
+        "summary": "payment",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/deliveries/{id}/return": {
+      "post": {
+        "summary": "returnDelivery",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/employees/{id}/history": {
+      "get": {
+        "summary": "salaryHistory",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/expenses": {
+      "get": {
+        "summary": "expenses",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      },
+      "post": {
+        "summary": "expense",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/export/{resource}/{format}": {
+      "get": {
+        "summary": "dailyExport",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/history": {
+      "get": {
+        "summary": "history",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/payments/{type}/{id}": {
+      "get": {
+        "summary": "paymentHistory",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/purchases": {
+      "get": {
+        "summary": "purchases",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/purchases/{id}/payment": {
+      "post": {
+        "summary": "settlePurchase",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/simple/salaries": {
+      "get": {
+        "summary": "salaries",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      },
+      "post": {
+        "summary": "salary",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/statement-check": {
+      "post": {
+        "summary": "statementCheck",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/stock": {
+      "get": {
+        "summary": "stock",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      },
+      "post": {
+        "summary": "receive",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/stock-actions": {
+      "post": {
+        "summary": "stockAction",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
+    },
+    "/simple/summary": {
+      "get": {
+        "summary": "summary",
+        "responses": {
+          "200": {
+            "description": "Authenticated scoped result; see API.md and DAILY_WORKSPACE.md for permissions and workflows."
+          }
+        },
+        "tags": [
+          "Daily workspace"
+        ]
+      }
     }
   }
 }

@@ -1,3 +1,25 @@
+## Four-entry QA audit — 9 December 2026
+
+An authenticated manual browser walkthrough now completed in a separate temporary SQLite QA environment (not the application PostgreSQL database): supplier credit purchase of 100 skins/AED 1,000, delivery of 30/AED 600 paid, electricity AED 100 and salary AED 300 with AED 200 paid. All resulting balances matched expectations; over-delivery was rejected without saving. Seven journals balance at AED 3,100 per side; inventory/ledger difference is zero. Forty-four independent data/export checks passed. Regression suite: 100 passed, 5 PostgreSQL-specific skipped, 1,332 assertions; frontend build passed.
+
+See `QA_AUDIT_2026-12-09.md` and `qa/2026-12-09-four-entries-evidence.json`. Two reporting improvements remain: daily skin inventory is labelled Salt and consumables in the ledger, and the trial balance screen lacks overall debit/credit totals. Browser download interaction was interrupted by loss of the browser connection; export response/file generation was verified separately. PostgreSQL-specific acceptance remains pending. No application source was changed in this audit.
+
+## Connected daily accounting — 9 December 2026
+
+Implemented the review follow-up while retaining the small sidebar and current visual design. New daily purchase metadata connects supplier invoices/credit purchases and partial settlements to existing payables. Deliveries select customers, export invoices, accept partial returns/cancellation, restore original inventory cost and reverse sale/payment effects. Standalone expense, purchase, earnings and payment corrections are append-only and enforce dependent-record, warehouse, period and permission checks. Salary balances, monthly duplicate detection and payroll earnings selection exclude corrected entries.
+
+Stock rows now expose daily use, counts/losses and inter-warehouse transfers; legacy batch workflows remain available. Accounting includes purchases, daily customer balances, cashbook, statement matching/unmatching, closing-balance comparison and correction history. Date filters and PDF/XLSX exports are connected. Salary history and statements link to existing payroll/payslip/deduction tools. Inline supplier/customer creation preserves form drafts. See `DAILY_WORKSPACE.md` for workflows and boundaries.
+
+Migration `2026_12_09_000007_connect_daily_accounts` is applied locally. Existing application records were preserved. Laravel Boost was installed as a development dependency per backend AGENTS setup instructions; guidelines installation updated CLAUDE.md and boost.json (no MCP access configuration installed).
+
+Validation: full SQLite suite passed with 100 passed / 5 PostgreSQL-specific skipped (1,332 assertions); production build passed. The new DailyAccounts tests cover supplier settlements, partial/final-cent returns, reversal dependencies, payroll reentry, stock movements, reports/exports, scope/approval boundaries and statement checks. Disposable PostgreSQL/browser verification was attempted using the local test-admin connection, which was unavailable; no disposable or application database was changed by that failed verification attempt. Do not claim browser or PostgreSQL concurrency acceptance. Existing container/FX accounting remains separate from the daily customer-balance list; statutory payroll rules and automatic bank integrations remain outside this update.
+
+## Visual refresh — 9 December 2026
+
+Adapted the light/violet warehouse dashboard direction from the supplied Dribbble reference (shot 27519018). Shared navigation, tables, buttons, cards and responsive styles were updated; dark mode remains supported. Daily mode now exposes Accounting and Reports. Accounting opens existing chart of accounts, general ledger, trial balance, owner funds, supplier payments, warehouse reconciliation and financial periods with existing permission checks. Stock and delivery tabs filter actual records; Overview shows the five most recent deliveries from the existing API. No fabricated shipment statuses, AI activity or sample financial figures were added.
+
+Validation: React TypeScript/production build passed; seven SimpleWorkspace backend tests passed (71 assertions). Local browser reached the login screen; authenticated visual acceptance remains pending. Dribbble's page metadata was accessible, but its image view required a security check; this is an adaptation of the documented design direction, not a verified pixel match.
+
 ## Simple daily workspace — 8 December 2026
 
 The default sidebar is now Overview, Stock, Deliveries, Expenses, Salaries, Financial summary, and Settings. Daily actions use one form: add stock, record delivery, add expense, or pay salary. Warehouse selection keeps records separate. Stock supports pieces, kg, bags and litres; deliveries reduce available quantities and post the actual stock cost. Sales and partial receipts are optional. Salaries support monthly accrual, balance payments and advances without recording the same monthly salary twice.

@@ -1,0 +1,425 @@
+{
+  "environment": "Isolated temporary SQLite; same Laravel/React source, separate ports and cookie",
+  "summary": {
+    "stock": [
+      {
+        "unit": "piece",
+        "available": "70.000",
+        "delivered": "30.000"
+      }
+    ],
+    "finance": {
+      "income": "600.00",
+      "stock_cost": "300.00",
+      "expenses": "400.00",
+      "profit": "-100.00"
+    },
+    "salary_paid": "200.00",
+    "salary_due": "100.00"
+  },
+  "stock": {
+    "data": [
+      {
+        "key": "material:1",
+        "item_id": 1,
+        "warehouse_id": 1,
+        "warehouse": "QA Warehouse A",
+        "name": "QA Cow skins",
+        "unit": "piece",
+        "received": "100.000",
+        "available": "70.000",
+        "delivered": "30.000",
+        "value_aed": "700.00"
+      }
+    ]
+  },
+  "purchases": {
+    "data": [
+      {
+        "id": 1,
+        "company_id": 1,
+        "warehouse_id": 1,
+        "lot_id": 1,
+        "supplier_invoice_id": 1,
+        "invoice_reference": "QA-INV-001",
+        "due_on": "2026-12-09",
+        "funding_account_id": null,
+        "amount": 1000,
+        "created_by": 1,
+        "created_at": "2026-12-09 13:59:06",
+        "updated_at": "2026-12-09 13:59:06",
+        "date": "2026-12-09",
+        "reference": "STK-000001",
+        "supplier": "QA Registered Slaughterhouse",
+        "name": "QA Cow skins",
+        "unit": "piece",
+        "warehouse": "QA Warehouse A",
+        "cancelled": false,
+        "amount_due": "1000.00"
+      }
+    ]
+  },
+  "salaries": {
+    "data": [
+      {
+        "id": 1,
+        "name": "QA Warehouse Worker",
+        "warehouse": "QA Warehouse A",
+        "warehouse_id": 1,
+        "payment_basis": "monthly",
+        "rate": "300.00",
+        "phone": null,
+        "active": true,
+        "accrued": "300.00",
+        "paid": "200.00",
+        "deductions": "0",
+        "payable": "100.00",
+        "advances": "0.00"
+      }
+    ]
+  },
+  "cashbook": {
+    "balances": [
+      {
+        "id": 2,
+        "name": "Bank",
+        "balance": "300.00"
+      },
+      {
+        "id": 1,
+        "name": "Cash in hand",
+        "balance": "0.00"
+      }
+    ],
+    "opening": [],
+    "data": [
+      {
+        "id": 14,
+        "date": "2026-12-09",
+        "description": "Employee wages: QA Warehouse Worker",
+        "reference": "JV-000007",
+        "account": "Bank",
+        "account_id": 2,
+        "warehouse_id": 1,
+        "debit": 0,
+        "credit": 200,
+        "statement_reference": null
+      },
+      {
+        "id": 10,
+        "date": "2026-12-09",
+        "description": "QA warehouse electricity",
+        "reference": "JV-000005",
+        "account": "Bank",
+        "account_id": 2,
+        "warehouse_id": 1,
+        "debit": 0,
+        "credit": 100,
+        "statement_reference": null
+      },
+      {
+        "id": 7,
+        "date": "2026-12-09",
+        "description": "Payment for delivery DEL-000001",
+        "reference": "JV-000004",
+        "account": "Bank",
+        "account_id": 2,
+        "warehouse_id": 1,
+        "debit": 600,
+        "credit": 0,
+        "statement_reference": null
+      }
+    ]
+  },
+  "customers": {
+    "data": [
+      {
+        "id": 1,
+        "customer": "QA Pakistan Buyer",
+        "net_sales": "600.00",
+        "net_paid": "600.00",
+        "amount_due": "0.00"
+      }
+    ],
+    "scope": "Daily deliveries only; container sales remain in Full ERP."
+  },
+  "reconciliation": {
+    "can_view_combined": true,
+    "combined_net_profit": "-100.00",
+    "warehouses": [
+      {
+        "warehouse_id": 1,
+        "warehouse": "QA Warehouse A",
+        "revenue": "600.00",
+        "cogs": "300.00",
+        "expenses": "400.00",
+        "gross_profit": "300.00",
+        "exchange_gain": "0.00",
+        "exchange_loss": "0.00",
+        "net_profit": "-100.00",
+        "current_inventory": {
+          "raw": "0.00",
+          "finished": "0.00",
+          "materials": "700.00",
+          "wip": "0.00",
+          "in_transit": "0",
+          "collection_clearing": "0"
+        },
+        "subledger_inventory": "700.00",
+        "ledger_inventory": "700.00",
+        "reconciliation_difference": "0.00"
+      }
+    ],
+    "totals": {
+      "revenue": "600.00",
+      "cogs": "300.00",
+      "expenses": "400.00",
+      "exchange_gain": "0.00",
+      "exchange_loss": "0.00",
+      "gross_profit": "300.00",
+      "net_profit": "-100.00",
+      "subledger_inventory": "700.00",
+      "ledger_inventory": "700.00",
+      "reconciliation_difference": "0.00"
+    },
+    "unallocated_company_activity": [],
+    "inventory_as_of": "current",
+    "from": null,
+    "to": null
+  },
+  "ledger": {
+    "journals": 7,
+    "total_debits": "3100.00",
+    "total_credits": "3100.00",
+    "unbalanced_journals": 0
+  },
+  "saved_entry_counts": {
+    "purchases": 1,
+    "deliveries": 1,
+    "standalone_expenses": 1,
+    "salary_accruals": 1,
+    "salary_payments": 1
+  },
+  "checks": [
+    {
+      "check": "available skins",
+      "result": "PASS",
+      "actual": "70.000"
+    },
+    {
+      "check": "delivered skins",
+      "result": "PASS",
+      "actual": "30.000"
+    },
+    {
+      "check": "inventory value",
+      "result": "PASS",
+      "actual": "700.00"
+    },
+    {
+      "check": "revenue",
+      "result": "PASS",
+      "actual": "600.00"
+    },
+    {
+      "check": "delivered cost",
+      "result": "PASS",
+      "actual": "300.00"
+    },
+    {
+      "check": "expenses including accrued salary",
+      "result": "PASS",
+      "actual": "400.00"
+    },
+    {
+      "check": "net profit/loss",
+      "result": "PASS",
+      "actual": "-100.00"
+    },
+    {
+      "check": "supplier outstanding",
+      "result": "PASS",
+      "actual": "1000.00"
+    },
+    {
+      "check": "salary paid",
+      "result": "PASS",
+      "actual": "200.00"
+    },
+    {
+      "check": "salary outstanding",
+      "result": "PASS",
+      "actual": "100.00"
+    },
+    {
+      "check": "customer outstanding",
+      "result": "PASS",
+      "actual": "0.00"
+    },
+    {
+      "check": "reconciliation difference",
+      "result": "PASS",
+      "actual": "0.00"
+    },
+    {
+      "check": "unbalanced journals",
+      "result": "PASS",
+      "actual": 0
+    },
+    {
+      "check": "debits equal credits",
+      "result": "PASS",
+      "actual": "3100.00"
+    },
+    {
+      "check": "one delivery only after overdelivery rejected",
+      "result": "PASS",
+      "actual": 1
+    },
+    {
+      "check": "stock pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "stock xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "stock xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "stock xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "expenses pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "expenses xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "expenses xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "expenses xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "deliveries pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "deliveries xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "deliveries xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "deliveries xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "purchases pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "purchases xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "purchases xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "purchases xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "cashbook pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "cashbook xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "cashbook xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "cashbook xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "invoice pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "invoice xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "invoice xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "invoice xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "salary pdf file signature",
+      "result": "PASS",
+      "actual": "%PDF-"
+    },
+    {
+      "check": "salary xlsx file signature",
+      "result": "PASS",
+      "actual": "PK"
+    },
+    {
+      "check": "salary xlsx archive",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "salary xlsx worksheet",
+      "result": "PASS",
+      "actual": true
+    },
+    {
+      "check": "invoice contains customer",
+      "result": "PASS",
+      "actual": true
+    }
+  ]
+}
