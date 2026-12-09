@@ -119,4 +119,12 @@ class SimpleWorkspaceTest extends TestCase
         $this->getJson('/api/simple/summary')->assertOk()->assertJsonPath('finance.stock_cost', '0.05');
         $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
     }
+
+    public function test_stock_cost_requires_finance_post_even_when_funded_by_payable(): void
+    {
+        $operator = User::create(['name' => 'Cost Operator', 'email' => 'cost-operator@example.test', 'password' => 'OperatorPassword123', 'company_id' => $this->owner->company_id, 'role_id' => DB::table('roles')->where('name', 'Warehouse Operator')->value('id')]);
+        DB::table('user_warehouses')->insert(['user_id' => $operator->id, 'warehouse_id' => $this->warehouse]);
+        $this->actingAs($operator)->postJson('/api/simple/stock', $this->payload(['name' => 'Free skins', 'unit' => 'piece', 'quantity' => '2', 'total_cost' => '0.00']))->assertCreated();
+        $this->actingAs($operator)->postJson('/api/simple/stock', $this->payload(['name' => 'Priced skins', 'unit' => 'piece', 'quantity' => '2', 'total_cost' => '50.00']))->assertForbidden();
+    }
 }

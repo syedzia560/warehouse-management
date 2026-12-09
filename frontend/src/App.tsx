@@ -414,6 +414,31 @@ export default function App() {
   );
   const [revision, setRevision] = useState(0);
   const [toast, setToast] = useState("");
+  const [workspaceMode, setWorkspaceMode] = useState<"simple" | "full">(
+    localStorage.getItem("hides-workspace-mode") === "full"
+      ? "full"
+      : "simple",
+  );
+  const switchMode = (next: "simple" | "full") => {
+    localStorage.setItem("hides-workspace-mode", next);
+    setWorkspaceMode(next);
+    setCollapsed(false);
+    if (next === "full") {
+      const mapped = (
+        {
+          "simple-stock": "ops-batches",
+          "simple-deliveries": "ops-containers",
+          "simple-expenses": "expenses",
+          "simple-salaries": "ops-employees",
+          "simple-reports": "warehouse-profit",
+          "simple-settings": "settings",
+        } as Record<string, string>
+      )[page];
+      if (mapped) navigate(mapped);
+    } else if (!simpleTitles[page]) {
+      navigate("dashboard");
+    }
+  };
   const load = async () => {
     try {
       await api("/session");
@@ -517,7 +542,7 @@ export default function App() {
   if (!context.company) return <Onboarding done={load} />;
   const can = (permission: string) =>
     permission === "self" || context.permissions.includes(permission);
-  const groups = [
+  const simpleGroups = [
     {
       label: "DAILY RECORDS",
       items: [
@@ -534,8 +559,105 @@ export default function App() {
       items: [["simple-settings", "Settings", Settings2, "self"]],
     },
   ];
+  const fullGroups = [
+    {
+      label: "OVERVIEW",
+      items: [["dashboard", "Dashboard", LayoutDashboard, "dashboard.view"]],
+    },
+    {
+      label: "WAREHOUSE OPERATIONS",
+      items: Object.entries(operationPages)
+        .filter(
+          ([key]) =>
+            ![
+              "employees",
+              "work",
+              "employee-payments",
+              "attendance",
+              "leave",
+            ].includes(key),
+        )
+        .map(([key, c]) => [
+          "ops-" + key,
+          c.title,
+          key === "warehouses"
+            ? Warehouse
+            : key === "trips"
+              ? Truck
+              : key === "containers"
+                ? Package
+                : BookOpen,
+          c.permission,
+        ]),
+    },
+    {
+      label: "EMPLOYEES & LABOUR",
+      items: Object.entries(operationPages)
+        .filter(([key]) =>
+          [
+            "employees",
+            "work",
+            "employee-payments",
+            "attendance",
+            "leave",
+          ].includes(key),
+        )
+        .map(([key, c]) => ["ops-" + key, c.title, Users, c.permission]),
+    },
+    {
+      label: "STOCK, PAYMENTS & DOCUMENTS",
+      items: Object.entries(controlPages).map(([key, c]) => [
+        "control-" + key,
+        c.title,
+        BookOpen,
+        c.permission,
+      ]),
+    },
+    {
+      label: "BUSINESS DIRECTORY",
+      items: [
+        ["suppliers", "Slaughterhouses & suppliers", Building2, "masters.view"],
+        ["customers", "Customers", Users, "masters.view"],
+        ["vehicles", "Company vehicles", Truck, "masters.view"],
+        ["locations", "Warehouse locations", MapPin, "masters.view"],
+        ["species", "Animal species", Tags, "masters.view"],
+      ],
+    },
+    {
+      label: "FINANCE & ACCOUNTING",
+      items: [
+        ["capital", "Owner capital", Landmark, "company.manage"],
+        ["accounts", "Chart of accounts", BookOpen, "finance.view"],
+        ["journals", "General ledger", FileClock, "finance.view"],
+        ["expenses", "Expenses", Receipt, "finance.view"],
+        ["reports", "Trial balance", Scale, "finance.view"],
+        [
+          "warehouse-profit",
+          "Warehouse profit & reconciliation",
+          Scale,
+          "finance.view",
+        ],
+        ["periods", "Period locks", LockKeyhole, "periods.manage"],
+      ],
+    },
+    {
+      label: "ADMINISTRATION",
+      items: [
+        ["imports", "Data imports", Download, "company.manage"],
+        ["users", "Users & roles", ShieldCheck, "users.manage"],
+        ["audit", "Audit log", FileClock, "audit.view"],
+        ["roles", "Custom roles", ShieldCheck, "roles.manage"],
+        ["settings", "Company settings", Settings2, "company.manage"],
+        ["masters", "Master data", Tags, "masters.view"],
+        ["security", "Security", LockKeyhole, "self"],
+      ],
+    },
+  ];
+  const groups = workspaceMode === "full" ? fullGroups : simpleGroups;
   const activeTitle =
-    simpleTitles[page] ||
+    (workspaceMode === "simple" || page.startsWith("simple-")
+      ? simpleTitles[page]
+      : null) ||
     (page.startsWith("control-")
       ? controlPages[page.slice(8)]?.title
       : page.startsWith("ops-")
@@ -596,6 +718,24 @@ export default function App() {
           </div>
           <ShieldCheck size={15} />
         </div>
+        <div className="mode-switch" role="group" aria-label="Workspace mode">
+          <button
+            type="button"
+            className={workspaceMode === "simple" ? "active" : ""}
+            aria-pressed={workspaceMode === "simple"}
+            onClick={() => switchMode("simple")}
+          >
+            Simple
+          </button>
+          <button
+            type="button"
+            className={workspaceMode === "full" ? "active" : ""}
+            aria-pressed={workspaceMode === "full"}
+            onClick={() => switchMode("full")}
+          >
+            Full ERP
+          </button>
+        </div>
         <nav>
           {groups.map((group) => {
             const visible = group.items.filter((item) =>
@@ -642,9 +782,14 @@ export default function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="foundation-badge">
-            <span className="live-dot" /> Daily records
+            <span className="live-dot" />{" "}
+            {workspaceMode === "full" ? "Full ERP" : "Daily records"}
           </div>
-          <p>Expenses · Stock · Salaries</p>
+          <p>
+            {workspaceMode === "full"
+              ? "Operations · Finance · Control"
+              : "Expenses · Stock · Salaries"}
+          </p>
           <button
             className="profile"
             onClick={async () => {
@@ -707,6 +852,14 @@ export default function App() {
                 {context.warehouses[0]?.name ?? "Warehouse"}
               </span>
             )}
+            {workspaceMode === "full" && (
+              <WorkspaceTools
+                revision={revision}
+                context={context}
+                navigate={navigate}
+                launch={launch}
+              />
+            )}
             <span className="timezone">Asia/Dubai</span>
             <span className="connection">
               <span className="live-dot" /> Connected
@@ -724,7 +877,8 @@ export default function App() {
           </div>
         </header>
         <main className="content" id="main-content" key={page + searchTerm}>
-          {simpleTitles[page] ? (
+          {(workspaceMode === "simple" && page === "dashboard") ||
+          page.startsWith("simple-") ? (
             <SimpleWorkspace
               page={page}
               context={context}
@@ -732,6 +886,7 @@ export default function App() {
               revision={revision}
               changed={success}
               navigate={navigate}
+              onOpenFullWorkspace={() => switchMode("full")}
             />
           ) : page.startsWith("control-") ? (
             <Controls
@@ -790,12 +945,20 @@ export default function App() {
           )}
         </main>
         <nav className="mobile-bottom-nav" aria-label="Quick navigation">
-          {[
-            ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
-            ["simple-stock", "Stock", Package, "operations.view"],
-            ["simple-expenses", "Expenses", Receipt, "finance.view"],
-            ["simple-salaries", "Salaries", Users, "hr.view"],
-          ]
+          {(workspaceMode === "full"
+            ? [
+                ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
+                ["ops-trips", "Trips", Truck, "operations.view"],
+                ["ops-batches", "Stock", Package, "operations.view"],
+                ["ops-sales", "Sales", CircleDollarSign, "finance.view"],
+              ]
+            : [
+                ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
+                ["simple-stock", "Stock", Package, "operations.view"],
+                ["simple-expenses", "Expenses", Receipt, "finance.view"],
+                ["simple-salaries", "Salaries", Users, "hr.view"],
+              ]
+          )
             .filter((item) => can(item[3] as string))
             .slice(0, 4)
             .map(([id, labelText, Icon]) => {

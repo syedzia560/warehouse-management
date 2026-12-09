@@ -78,6 +78,6 @@ $fixture = DB::transaction(function () {
     $manager = $actor('Warehouse Manager', $owner->company_id, $a);
     $accountant = $actor('Accountant', $owner->company_id, $a);
 
-    return ['tag' => $tag, 'date' => $date, 'password' => $password, 'owner' => $owner->email, 'manager' => $manager->email, 'accountant' => $accountant->email, 'warehouseA' => $a, 'warehouseB' => $b, 'warehouseAName' => $tag.' Warehouse A', 'warehouseBName' => $tag.' Warehouse B', 'alice' => $tag.' Alice', 'bob' => $tag.' Bob', 'other' => $tag.' Other worker', 'employeeB' => $other, 'batchA' => $batchA, 'batchA2' => $batchA2, 'batchB' => $batchB, 'batchReference' => DB::table('inventory_batches')->where('id',$batchA)->value('reference'), 'sale' => $sale];
+    return ['tag' => $tag, 'date' => $date, 'password' => $password, 'owner' => $owner->email, 'manager' => $manager->email, 'accountant' => $accountant->email, 'warehouseA' => $a, 'warehouseB' => $b, 'warehouseAName' => $tag.' Warehouse A', 'warehouseBName' => $tag.' Warehouse B', 'alice' => $tag.' Alice', 'bob' => $tag.' Bob', 'other' => $tag.' Other worker', 'employeeB' => $other, 'batchA' => $batchA, 'batchA2' => $batchA2, 'batchB' => $batchB, 'batchReference' => DB::table('inventory_batches')->where('id', $batchA)->value('reference'), 'sale' => $sale];
 });
-echo json_encode($fixture,JSON_THROW_ON_ERROR),PHP_EOL;
+echo json_encode($fixture, JSON_THROW_ON_ERROR),PHP_EOL;

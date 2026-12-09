@@ -68,7 +68,8 @@ test("owner records stock, delivery, expenses and salary through the simple work
   await nav("Expenses");
   await nav("Add expense");
   d = page.getByRole("dialog");
-  await d.getByLabel("Expense category").selectOption("Electricity");
+  await d.getByRole("combobox", { name: "Expense category" }).click();
+  await d.getByRole("option", { name: "Electricity", exact: true }).click();
   await d.getByLabel("Description", { exact: true }).fill("Warehouse power");
   await d.getByLabel("Amount AED", { exact: true }).fill("10.00");
   await save();

@@ -32,13 +32,11 @@ async function login(page: Page, f: Fixture, actor = "owner") {
   await page.getByLabel("Email address", { exact: true }).fill(f[actor]);
   await page.getByLabel("Password", { exact: true }).fill(f.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  if (actor !== "manager") {
-    await expect(
-      page.getByRole("heading", { name: "Verify your identity" }),
-    ).toBeVisible();
-    await page.getByLabel("Verification or recovery code").fill(totp());
-    await page.getByRole("button", { name: "Verify & sign in" }).click();
-  }
+  await expect(
+    page.getByRole("heading", { name: "Verify your identity" }),
+  ).toBeVisible();
+  await page.getByLabel("Verification or recovery code").fill(totp());
+  await page.getByRole("button", { name: "Verify & sign in" }).click();
   await expect(
     page.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
@@ -208,4 +206,37 @@ test("selected preserved batches prefill one warehouse's container packing form"
   expect(c.data[0].items.map((item: any) => item.batch_id).sort()).toEqual(
     [f.batchA, f.batchA2].sort(),
   );
+});
+
+test("owner can switch between Simple daily mode and Full ERP workspace", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await expect(
+    page.getByRole("button", { name: "Collection trips", exact: true }),
+  ).toHaveCount(0);
+  const switcher = page.getByRole("group", { name: "Workspace mode" });
+  await switcher.getByRole("button", { name: "Full ERP", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Dashboard", exact: true }),
+  ).toBeVisible();
+  for (const label of [
+    "Collection trips",
+    "Salting & processing",
+    "Supplier invoice matching",
+    "Data imports",
+    "Search workspace",
+  ]) {
+    await expect(
+      page.getByRole("button", { name: label, exact: true }),
+    ).toBeVisible();
+  }
+  await switcher.getByRole("button", { name: "Simple", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Collection trips", exact: true }),
+  ).toHaveCount(0);
 });

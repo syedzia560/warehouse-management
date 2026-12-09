@@ -26,6 +26,17 @@ const number = (value: unknown) =>
     Number(value ?? 0),
   );
 const unit = (value: string) => (value === "piece" ? "pieces" : value);
+const makeUuid = (): string => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
 
 export function SimpleWorkspace({
   page,
@@ -34,6 +45,7 @@ export function SimpleWorkspace({
   revision,
   changed,
   navigate,
+  onOpenFullWorkspace,
 }: {
   page: string;
   context: Context;
@@ -41,6 +53,7 @@ export function SimpleWorkspace({
   revision: number;
   changed: (message: string) => void;
   navigate: (page: string) => void;
+  onOpenFullWorkspace?: () => void;
 }) {
   const can = (permission: string) => context.permissions.includes(permission);
   const resource = page.replace("simple-", "");
@@ -97,6 +110,7 @@ export function SimpleWorkspace({
   }, [dialog, warehouse]);
   const action = (kind: string, row?: Row) => {
     setError("");
+    setOptions(null);
     setDialog({ kind, row });
   };
   const shortcuts = [
@@ -175,6 +189,11 @@ export function SimpleWorkspace({
                 <Button onClick={() => action("salary")}>Pay salary</Button>
               )}
             </>
+          )}
+          {resource === "settings" && onOpenFullWorkspace && (
+            <Button secondary onClick={onOpenFullWorkspace}>
+              Open Full ERP workspace
+            </Button>
           )}
         </div>
       </div>
@@ -585,7 +604,7 @@ function SimpleForm({
   });
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [key] = useState(crypto.randomUUID());
+  const [key] = useState(makeUuid);
   const chosenWarehouse =
     form.warehouse_id || warehouse || context.warehouses[0]?.id || "";
   const update = (name: string, value: string) => {
@@ -602,11 +621,18 @@ function SimpleForm({
         const s = stock.find(
           (s) => s.key === value && s.warehouse_id === Number(chosenWarehouse),
         );
-        if (s?.key.startsWith("batch:") && Number(next.quantity) > 0)
+        if (
+          s?.key.startsWith("batch:") &&
+          Number(s.on_hand) > 0 &&
+          Number(next.quantity) > 0
+        ) {
           next.weight_kg = (
             (Number(s.weight_kg) * Number(next.quantity)) /
             Number(s.on_hand)
           ).toFixed(3);
+        } else {
+          next.weight_kg = "";
+        }
       }
       if (name === "quantity") {
         const s = stock.find(
@@ -614,11 +640,14 @@ function SimpleForm({
             s.key === next.stock_key &&
             s.warehouse_id === Number(chosenWarehouse),
         );
-        if (s?.key.startsWith("batch:"))
-          next.weight_kg = (
-            (Number(s.weight_kg) * Number(value)) /
-            Number(s.on_hand)
-          ).toFixed(3);
+        if (s?.key.startsWith("batch:")) {
+          next.weight_kg =
+            Number(s.on_hand) > 0 && Number(value) > 0
+              ? ((Number(s.weight_kg) * Number(value)) / Number(s.on_hand)).toFixed(
+                  3,
+                )
+              : "";
+        }
       }
       if (name === "warehouse_id") {
         next.stock_key = "";

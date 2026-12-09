@@ -49,7 +49,7 @@ class ImportController extends Controller
         return response($body)->header('Content-Type', $format === 'csv' ? 'text/csv; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')->header('Content-Disposition', 'attachment; filename="'.$resource.'-template.'.$format.'"');
     }
 
-    private function validateRows(string $resource, array $rows, int $company): array
+    private function validateRows(string $resource, array $rows, int $company, ?int $warehouse = null): array
     {
         $errors = [];
         $seen = [];
@@ -69,7 +69,7 @@ class ImportController extends Controller
             if (isset($seen[$value])) {
                 $messages[] = 'Duplicate '.$key.' in file.';
             }$seen[$value] = true;
-            if ($resource !== 'opening-balances' && DB::table($resource)->where('company_id', $company)->whereRaw('LOWER('.$key.') = ?', [$value])->exists()) {
+            if ($resource !== 'opening-balances' && DB::table($resource)->where('company_id', $company)->when($resource === 'employees' && $warehouse !== null, fn ($q) => $q->where('warehouse_id', $warehouse))->whereRaw('LOWER('.$key.') = ?', [$value])->exists()) {
                 $messages[] = 'A record with this '.$key.' already exists; imports only create records.';
             }
             if ($resource === 'opening-balances' && ! $messages) {
@@ -105,11 +105,11 @@ class ImportController extends Controller
         } else {
             $warehouse = null;
         }
-        $rows = ImportFile::read($r->file('file'), self::HEADERS[$resource]);
-        $errors = $this->validateRows($resource, $rows, $company);
         if ($warehouse !== null) {
             $warehouse = (int) $warehouse;
         }
+        $rows = ImportFile::read($r->file('file'), self::HEADERS[$resource]);
+        $errors = $this->validateRows($resource, $rows, $company, $warehouse);
         if (! $errors && $resource === 'opening-balances') {
             foreach ($rows as &$row) {
                 $row['debit'] = Decimal::money($row['debit']);
@@ -140,7 +140,7 @@ class ImportController extends Controller
             abort_if(now()->greaterThan($import->expires_at), 409, 'Preview expired. Upload again for fresh validation.');
             abort_if(DB::table('data_imports')->where('company_id', $company)->where('file_hash', $import->file_hash)->where('status', 'committed')->exists(), 409, 'These records have already been imported.');
             $rows = json_decode($import->rows, true);
-            $errors = $this->validateRows($import->resource, $rows, $company);
+            $errors = $this->validateRows($import->resource, $rows, $company, $import->warehouse_id);
             if ($errors) {
                 throw ValidationException::withMessages(['file' => array_map(fn ($e) => 'Row '.($e['row'] ?? 'total').': '.implode(' ', $e['messages']), $errors)]);
             }

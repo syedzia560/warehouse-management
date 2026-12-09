@@ -107,4 +107,17 @@ class DataImportTest extends TestCase
         $this->get('/api/labels/assets/labels.css')->assertOk()->assertHeader('Content-Type', 'text/css; charset=utf-8');
         $this->get('/api/labels/assets/secret.env')->assertNotFound();
     }
+
+    public function test_employees_with_same_name_can_be_imported_into_different_warehouses(): void
+    {
+        $other = DB::table('warehouses')->insertGetId(['company_id' => $this->owner->company_id, 'name' => 'B', 'address' => 'B', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $csv = "name,job_title,starts_on,payment_basis,rate,phone\nSame Name,Worker,2026-12-01,monthly,1500.00,123\n";
+        $first = $this->preview('employees', $csv)->assertCreated()->assertJsonPath('can_commit', true)->json('id');
+        $this->postJson('/api/imports/'.$first.'/commit')->assertOk();
+        $this->preview('employees', $csv)->assertCreated()->assertJsonPath('can_commit', false);
+        $second = $this->post('/api/imports/employees/preview', ['file' => UploadedFile::fake()->createWithContent('whb.csv', $csv), 'warehouse_id' => $other, 'date' => '2026-12-08'], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('can_commit', true)->json('id');
+        $this->postJson('/api/imports/'.$second.'/commit')->assertOk();
+        $this->assertDatabaseHas('employees', ['name' => 'Same Name', 'warehouse_id' => $this->warehouse]);
+        $this->assertDatabaseHas('employees', ['name' => 'Same Name', 'warehouse_id' => $other]);
+    }
 }

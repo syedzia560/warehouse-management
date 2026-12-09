@@ -58,15 +58,24 @@ class SimpleController extends Controller
             }$rows[] = $row;
         }
         $batches = DB::table('inventory_batches as b')->join('species as s', 's.id', '=', 'b.species_id')->join('warehouses as w', 'w.id', '=', 'b.warehouse_id')->where('b.company_id', $company)->whereIn('b.warehouse_id', $ids)->select('b.*', 's.name as species', 'w.name as warehouse')->get();
-        foreach ($batches as $b) {
-            $balance = Operations::balance($b->id);
-            $reserved = DB::table('stock_reservations')->where('batch_id', $b->id)->where('active', true)->sum('pieces');
-            $oldDelivered = DB::table('stock_reservations as r')->join('containers as c', 'c.id', '=', 'r.container_id')->where('r.batch_id', $b->id)->whereIn('c.status', ['dispatched', 'delivered', 'closed'])->sum('r.pieces');
-            $newDelivered = DB::table('simple_delivery_lines')->where('batch_id', $b->id)->sum('quantity');
-            $row = ['key' => 'batch:'.$b->id, 'warehouse_id' => $b->warehouse_id, 'warehouse' => $b->warehouse, 'name' => $b->species.($b->grade ? ' / '.$b->grade : '').' · '.$b->reference, 'unit' => 'piece', 'received' => (string) DB::table('stock_movements')->where('batch_id', $b->id)->where('pieces', '>', 0)->sum('pieces'), 'available' => (string) ((int) $balance->pieces - (int) $reserved), 'on_hand' => (string) $balance->pieces, 'weight_kg' => (string) $balance->weight_kg, 'delivered' => bcadd((string) $oldDelivered, (string) $newDelivered, 3), 'reserved' => (int) $reserved];
-            if ($finance) {
-                $row['value_aed'] = Decimal::money((string) $balance->value_aed);
-            }$rows[] = $row;
+        if ($batches->isNotEmpty()) {
+            $batchIds = $batches->pluck('id')->all();
+            $movements = DB::table('stock_movements')->whereIn('batch_id', $batchIds)->selectRaw('batch_id, COALESCE(SUM(pieces),0) as pieces, COALESCE(SUM(weight_kg),0) as weight_kg, COALESCE(SUM(value_aed),0) as value_aed, COALESCE(SUM(CASE WHEN pieces > 0 THEN pieces ELSE 0 END),0) as received')->groupBy('batch_id')->get()->keyBy('batch_id');
+            $activeRes = DB::table('stock_reservations')->whereIn('batch_id', $batchIds)->where('active', true)->selectRaw('batch_id, COALESCE(SUM(pieces),0) as pieces')->groupBy('batch_id')->get()->keyBy('batch_id');
+            $oldDeliveredMap = DB::table('stock_reservations as r')->join('containers as c', 'c.id', '=', 'r.container_id')->whereIn('r.batch_id', $batchIds)->whereIn('c.status', ['dispatched', 'delivered', 'closed'])->selectRaw('r.batch_id, COALESCE(SUM(r.pieces),0) as pieces')->groupBy('r.batch_id')->get()->keyBy('batch_id');
+            $newDeliveredMap = DB::table('simple_delivery_lines')->whereIn('batch_id', $batchIds)->selectRaw('batch_id, COALESCE(SUM(quantity),0) as quantity')->groupBy('batch_id')->get()->keyBy('batch_id');
+            foreach ($batches as $b) {
+                $mov = $movements->get($b->id);
+                $pieces = (int) ($mov?->pieces ?? 0);
+                $reserved = (int) ($activeRes->get($b->id)?->pieces ?? 0);
+                $oldDelivered = $oldDeliveredMap->get($b->id)?->pieces ?? 0;
+                $newDelivered = $newDeliveredMap->get($b->id)?->quantity ?? 0;
+                $row = ['key' => 'batch:'.$b->id, 'warehouse_id' => $b->warehouse_id, 'warehouse' => $b->warehouse, 'name' => $b->species.($b->grade ? ' / '.$b->grade : '').' · '.$b->reference, 'unit' => 'piece', 'received' => (string) ($mov?->received ?? 0), 'available' => (string) ($pieces - $reserved), 'on_hand' => (string) $pieces, 'weight_kg' => (string) ($mov?->weight_kg ?? '0'), 'delivered' => bcadd((string) $oldDelivered, (string) $newDelivered, 3), 'reserved' => $reserved];
+                if ($finance) {
+                    $row['value_aed'] = Decimal::money((string) ($mov?->value_aed ?? '0'));
+                }
+                $rows[] = $row;
+            }
         }
 
         return response()->json(['data' => $rows]);
@@ -126,7 +135,7 @@ class SimpleController extends Controller
             $ops->fail($d['unit'] === 'piece' && bccomp((string) $d['quantity'], bcadd((string) $d['quantity'], '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
             $itemId = $item?->id ?? $ops->insert('material_items', ['name' => $d['name'], 'unit' => $d['unit'], 'kind' => 'other', 'reorder_level' => '0', 'active' => true]);
             $funding = $d['funding_account_id'] ?? null;
-            if ($funding) {
+            if ($funding || bccomp((string) $d['total_cost'], '0', 2) > 0) {
                 abort_unless($r->user()->canDo('finance.post'), 403);
             }
             $j = $ops->journal('simple_stock_in', $d['date'], 'Stock received: '.$d['name'], $d['warehouse_id'], $ops->pair($ops->account('materials'), $ops->funding($funding), (string) $d['total_cost']));
@@ -229,23 +238,37 @@ class SimpleController extends Controller
         $ids = $this->warehouses($r);
         $finance = $r->user()->canDo('finance.view');
         $rows = [];
-        foreach (DB::table('simple_deliveries as d')->join('warehouses as w', 'w.id', '=', 'd.warehouse_id')->where('d.company_id', $r->user()->company_id)->whereIn('d.warehouse_id', $ids)->select('d.*', 'w.name as warehouse')->orderByDesc('d.id')->get() as $d) {
-            $lines = DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('x.delivery_id', $d->id)->select('x.*', 'i.name', 'i.unit', 'b.reference as batch')->get();
-            $d->items = $lines->map(fn ($l) => ['name' => $l->name ?? $l->batch, 'quantity' => (string) $l->quantity, 'unit' => $l->unit ?? 'piece']);
-            $d->source = 'simple';
-            $d->amount_due = bcsub((string) $d->sale_amount, (string) DB::table('simple_delivery_receipts')->where('delivery_id', $d->id)->sum('amount'), 2);
-            if (! $finance) {
-                unset($d->sale_amount,$d->stock_cost,$d->amount_due);
-            }$rows[] = $d;
+        $simpleDeliveries = DB::table('simple_deliveries as d')->join('warehouses as w', 'w.id', '=', 'd.warehouse_id')->where('d.company_id', $r->user()->company_id)->whereIn('d.warehouse_id', $ids)->select('d.*', 'w.name as warehouse')->orderByDesc('d.id')->get();
+        if ($simpleDeliveries->isNotEmpty()) {
+            $deliveryIds = $simpleDeliveries->pluck('id')->all();
+            $deliveryLines = DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->whereIn('x.delivery_id', $deliveryIds)->select('x.*', 'i.name', 'i.unit', 'b.reference as batch')->get()->groupBy('delivery_id');
+            $deliveryPaid = DB::table('simple_delivery_receipts')->whereIn('delivery_id', $deliveryIds)->selectRaw('delivery_id, COALESCE(SUM(amount),0) as paid')->groupBy('delivery_id')->get()->keyBy('delivery_id');
+            foreach ($simpleDeliveries as $d) {
+                $lines = $deliveryLines->get($d->id, collect());
+                $d->items = $lines->map(fn ($l) => ['name' => $l->name ?? $l->batch, 'quantity' => (string) $l->quantity, 'unit' => $l->unit ?? 'piece']);
+                $d->source = 'simple';
+                $paid = (string) ($deliveryPaid->get($d->id)?->paid ?? '0');
+                $d->amount_due = bcsub((string) $d->sale_amount, $paid, 2);
+                if (! $finance) {
+                    unset($d->sale_amount,$d->stock_cost,$d->amount_due);
+                }
+                $rows[] = $d;
+            }
         }
-        foreach (DB::table('containers as c')->join('confirmed_sales as s', 's.id', '=', 'c.sale_id')->join('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->whereIn('c.status', ['dispatched', 'delivered', 'closed'])->select('c.id', 'c.reference', 'c.warehouse_id', 'c.dispatched_on as date', 'w.name as warehouse', 's.destination', 'c.revenue as sale_amount', 's.currency')->get() as $c) {
-            $c->source = 'existing';
-            $c->items = DB::table('stock_reservations as x')->join('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('container_id', $c->id)->select('b.reference as name', 'x.pieces as quantity')->get()->map(fn ($l) => ['name' => $l->name, 'quantity' => (string) $l->quantity, 'unit' => 'piece']);
-            if (! $finance) {
-                unset($c->sale_amount);
-            }$rows[] = $c;
+        $containers = DB::table('containers as c')->join('confirmed_sales as s', 's.id', '=', 'c.sale_id')->join('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->whereIn('c.status', ['dispatched', 'delivered', 'closed'])->select('c.id', 'c.reference', 'c.warehouse_id', 'c.dispatched_on as date', 'w.name as warehouse', 's.destination', 'c.revenue as sale_amount', 's.currency')->get();
+        if ($containers->isNotEmpty()) {
+            $containerIds = $containers->pluck('id')->all();
+            $containerLines = DB::table('stock_reservations as x')->join('inventory_batches as b', 'b.id', '=', 'x.batch_id')->whereIn('x.container_id', $containerIds)->select('x.container_id', 'b.reference as name', 'x.pieces as quantity')->get()->groupBy('container_id');
+            foreach ($containers as $c) {
+                $c->source = 'existing';
+                $c->items = $containerLines->get($c->id, collect())->map(fn ($l) => ['name' => $l->name, 'quantity' => (string) $l->quantity, 'unit' => 'piece']);
+                if (! $finance) {
+                    unset($c->sale_amount);
+                }
+                $rows[] = $c;
+            }
         }
-        usort($rows, fn ($a, $b) => strcmp($b->date, $a->date));
+        usort($rows, fn ($a, $b) => strcmp((string) ($b->date ?? ''), (string) ($a->date ?? '')));
 
         return response()->json(['data' => $rows]);
     }
@@ -259,7 +282,8 @@ class SimpleController extends Controller
             $e->reference = 'EXP-'.$e->id;
             $e->category = 'General';
             $rows[] = $e;
-        }usort($rows, fn ($a, $b) => strcmp($b->date, $a->date));
+        }
+        usort($rows, fn ($a, $b) => strcmp((string) ($b->date ?? ''), (string) ($a->date ?? '')));
 
         return response()->json(['data' => $rows]);
     }
@@ -275,10 +299,41 @@ class SimpleController extends Controller
 
     public function salaries(Request $r)
     {
-        $ops = $this->ops($r, 'hr.view');
+        $this->ops($r, 'hr.view');
+        $employees = DB::table('employees as e')->join('warehouses as w', 'w.id', '=', 'e.warehouse_id')->where('e.company_id', $r->user()->company_id)->whereIn('e.warehouse_id', $this->warehouses($r))->select('e.*', 'w.name as warehouse')->get();
+        if ($employees->isEmpty()) {
+            return response()->json(['data' => []]);
+        }
+        $empIds = $employees->pluck('id')->all();
+        $whIds = $employees->pluck('warehouse_id')->unique()->values()->all();
+        $accruedMap = DB::table('work_entries')->whereIn('employee_id', $empIds)->whereIn('warehouse_id', $whIds)->selectRaw('warehouse_id, employee_id, COALESCE(SUM(amount),0) as accrued')->groupBy('warehouse_id', 'employee_id')->get()->keyBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
+        $paymentRows = DB::table('employee_payments')->whereIn('employee_id', $empIds)->whereIn('warehouse_id', $whIds)->selectRaw('warehouse_id, employee_id, kind, COALESCE(SUM(amount),0) as total')->groupBy('warehouse_id', 'employee_id', 'kind')->get()->groupBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
+        $deductionMap = DB::table('payroll_lines as l')->join('payroll_runs as r', 'r.id', '=', 'l.run_id')->whereIn('l.employee_id', $empIds)->whereIn('r.warehouse_id', $whIds)->where('r.status', 'posted')->selectRaw('r.warehouse_id, l.employee_id, COALESCE(SUM(l.deductions),0) as deductions')->groupBy('r.warehouse_id', 'l.employee_id')->get()->keyBy(fn ($row) => $row->warehouse_id.':'.$row->employee_id);
         $rows = [];
-        foreach (DB::table('employees as e')->join('warehouses as w', 'w.id', '=', 'e.warehouse_id')->where('e.company_id', $r->user()->company_id)->whereIn('e.warehouse_id', $this->warehouses($r))->select('e.*', 'w.name as warehouse')->get() as $e) {
-            $rows[] = ['id' => $e->id, 'name' => $e->name, 'warehouse' => $e->warehouse, 'warehouse_id' => $e->warehouse_id, 'payment_basis' => $e->payment_basis, 'rate' => Decimal::money((string) $e->rate), 'phone' => $e->phone, 'active' => (bool) $e->active, ...$ops->employeeBalance($e->id, $e->warehouse_id), 'paid' => Decimal::money((string) DB::table('employee_payments')->where('employee_id', $e->id)->where('warehouse_id', $e->warehouse_id)->where('kind', 'wages')->sum('amount'))];
+        foreach ($employees as $e) {
+            $key = $e->warehouse_id.':'.$e->id;
+            $accrued = Decimal::money((string) ($accruedMap->get($key)?->accrued ?? '0'));
+            $nonAdvancePaid = '0.00';
+            $wagesPaid = '0.00';
+            $advance = '0.00';
+            foreach ($paymentRows->get($key, collect()) as $p) {
+                $amt = (string) $p->total;
+                if ($p->kind !== 'advance') {
+                    $nonAdvancePaid = bcadd($nonAdvancePaid, $amt, 2);
+                }
+                if ($p->kind === 'wages') {
+                    $wagesPaid = bcadd($wagesPaid, $amt, 2);
+                }
+                if ($p->kind === 'advance') {
+                    $advance = bcadd($advance, $amt, 2);
+                }
+                if ($p->kind === 'advance_recovery') {
+                    $advance = bcsub($advance, $amt, 2);
+                }
+            }
+            $deductions = (string) ($deductionMap->get($key)?->deductions ?? '0');
+            $payable = bcsub(bcsub($accrued, $nonAdvancePaid, 2), $deductions, 2);
+            $rows[] = ['id' => $e->id, 'name' => $e->name, 'warehouse' => $e->warehouse, 'warehouse_id' => $e->warehouse_id, 'payment_basis' => $e->payment_basis, 'rate' => Decimal::money((string) $e->rate), 'phone' => $e->phone, 'active' => (bool) $e->active, 'accrued' => $accrued, 'paid' => Decimal::money($wagesPaid), 'deductions' => $deductions, 'payable' => $payable, 'advances' => $advance];
         }
 
         return response()->json(['data' => $rows]);

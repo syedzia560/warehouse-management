@@ -73,8 +73,13 @@ class OperationsController extends Controller
         $field = match ($resource) {
             'warehouses','employees','materials' => 'name','costs','bills' => 'description','employee-rates','work' => 'job_type','employee-payments','attendance','leave','transfers','customer-receipts','material-issues' => null,default => 'reference'
         };
-        if ($field && $r->filled('q')) {
-            $q->whereLike($field, '%'.$r->input('q').'%');
+        if ($r->filled('q')) {
+            $pattern = '%'.$r->input('q').'%';
+            if ($resource === 'containers') {
+                $q->where(fn ($sub) => $sub->whereLike('reference', $pattern)->orWhereLike('container_number', $pattern));
+            } elseif ($field) {
+                $q->whereLike($field, $pattern);
+            }
         }
         $page = $q->orderByDesc('id')->paginate(20);
         $cache = $this->preload($page->getCollection(), $resource);

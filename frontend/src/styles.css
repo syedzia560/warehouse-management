@@ -1820,6 +1820,7 @@ tbody tr:hover {
   .desktop-sidebar-collapsed .nav-group button > span,
   .desktop-sidebar-collapsed .workspace-chip > div:nth-child(2),
   .desktop-sidebar-collapsed .workspace-chip > svg,
+  .desktop-sidebar-collapsed .mode-switch,
   .desktop-sidebar-collapsed .sidebar-bottom > p,
   .desktop-sidebar-collapsed .foundation-badge,
   .desktop-sidebar-collapsed .profile > span:nth-child(2),
@@ -2368,4 +2369,7 @@ tbody tr:hover {
 .simple-older-tools { padding:20px; margin-top:22px; }
 .simple-older-tools summary { cursor:pointer; font-weight:600; }
 .simple-tool-links { display:flex; gap:10px; flex-wrap:wrap; }
+.mode-switch { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:-10px 17px 16px; padding:4px; border-radius:9px; border:1px solid #2a374a; background:#152236; }
+.mode-switch button { border:0; background:transparent; color:#9bb0c8; border-radius:6px; padding:6px 8px; font:inherit; font-size:11px; font-weight:600; cursor:pointer; }
+.mode-switch button.active { background:#0b8996; color:#ffffff; }
 @media(max-width:640px) { .simple-metrics { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; } .simple-metrics article { padding:16px; } .simple-metrics article strong { font-size:18px; } .simple-actions { grid-template-columns:repeat(2,minmax(0,1fr)); } .simple-actions > button { padding:16px; } }
