@@ -151,8 +151,7 @@ export function SimpleWorkspace({
   const [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
     [preset, setPreset] = useState("all"),
-    [expenseCategory, setExpenseCategory] = useState("all"),
-    [stockSummary, setStockSummary] = useState<Row | null>(null);
+    [expenseCategory, setExpenseCategory] = useState("all");
   const [dailyAction, setDailyAction] = useState<{
     kind: string;
     row: Row;
@@ -175,7 +174,8 @@ export function SimpleWorkspace({
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   const query = params.size ? "?" + params.toString() : "";
-  const overview = page === "dashboard" || page === "simple-reports";
+  const overview =
+    page === "dashboard" || page === "simple-reports" || resource === "stock";
   useEffect(() => {
     let active = true;
     setError("");
@@ -183,18 +183,19 @@ export function SimpleWorkspace({
     setStatus("all");
     setExpenseCategory("all");
     setLoading(true);
-    const endpoint = overview
-      ? "/simple/summary"
-      : [
-            "settings",
-            "accounting",
-            "purchases",
-            "cashbook",
-            "history",
-            "customer-balances",
-          ].includes(resource)
-        ? null
-        : "/simple/" + resource;
+    const endpoint =
+      page === "dashboard" || page === "simple-reports"
+        ? "/simple/summary"
+        : [
+              "settings",
+              "accounting",
+              "purchases",
+              "cashbook",
+              "history",
+              "customer-balances",
+            ].includes(resource)
+          ? null
+          : "/simple/" + resource;
     if (!endpoint) {
       setLoading(false);
       return;
@@ -202,7 +203,8 @@ export function SimpleWorkspace({
     api(endpoint + query)
       .then((data) => {
         if (active) {
-          if (overview) setSummary(data);
+          if (page === "dashboard" || page === "simple-reports")
+            setSummary(data);
           else setRows(data.data);
         }
       })
@@ -218,22 +220,24 @@ export function SimpleWorkspace({
   }, [page, warehouse, revision, query]);
   useEffect(() => {
     let active = true;
-    if (resource === "stock") {
-      api("/simple/summary" + (warehouse ? "?warehouse_id=" + warehouse : ""))
-        .then((d) => {
-          if (active) setStockSummary(d);
-        })
-        .catch(() => {});
-    }
-    if (overview && can("operations.view")) {
-      setRecent([]);
-      api("/simple/deliveries" + query)
-        .then((r) => {
-          if (active) setRecent(r.data.slice(0, 5));
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        });
+    if (overview && (can("operations.view") || can("finance.view"))) {
+      if (resource === "stock" || page === "dashboard") {
+        api("/simple/summary" + query)
+          .then((d) => {
+            if (active) setSummary(d);
+          })
+          .catch(() => {});
+      }
+      if (page === "dashboard" && can("operations.view")) {
+        setRecent([]);
+        api("/simple/deliveries" + query)
+          .then((r) => {
+            if (active) setRecent(r.data.slice(0, 5));
+          })
+          .catch((e) => {
+            if (active) setError(e.message);
+          });
+      }
     }
     return () => {
       active = false;
@@ -320,62 +324,31 @@ export function SimpleWorkspace({
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">YOUR WORKSPACE</span>
+          <span className="eyebrow">
+            {warehouse
+              ? context.warehouses.find((w) => String(w.id) === warehouse)?.name
+              : "ALL WAREHOUSES"}
+          </span>
           <h1>{simpleTitles[page]}</h1>
           <p>
-            {overview
-              ? "Your stock, expenses and salaries in one place."
-              : resource === "stock"
-                ? "See what is available and what has been delivered."
-                : resource === "deliveries"
-                  ? "Record stock sent out and any payment received."
-                  : resource === "expenses"
-                    ? "Keep all warehouse and business costs together."
-                    : resource === "salaries"
-                      ? "Employees, salaries paid, balances and advances."
-                      : resource === "accounting"
-                        ? "Your books, balances and financial controls. All in one place."
-                        : "Manage your warehouses and basic details."}
+            {page === "dashboard"
+              ? "Quick actions, live stock counts, expenses, and deliveries."
+              : page === "simple-reports"
+                ? "Compare skin purchase vs. export prices, profit by category, and combined period expenses."
+                : resource === "stock"
+                  ? "Track goat, cow, sheep, and camel stock received and available."
+                  : resource === "deliveries"
+                    ? "Record outgoing shipments, export prices, and customer payments."
+                    : resource === "expenses"
+                      ? "Track operational spending by cost type across periods."
+                      : resource === "salaries"
+                        ? "Manage staff salaries, payments, and salary advances."
+                        : resource === "accounting"
+                          ? "Cashbook, customer & supplier balances, and accounting ledgers."
+                          : "Manage warehouses, partners, and workspace settings."}
           </p>
         </div>
         <div className="heading-actions">
-          {resource === "stock" && can("finance.view") && (
-            <Button secondary onClick={() => navigate("simple-purchases")}>
-              Purchases
-            </Button>
-          )}
-          {resource === "salaries" && can("hr.view") && (
-            <Button secondary onClick={() => navigate("control-payroll")}>
-              Payroll & payslips
-            </Button>
-          )}
-          {resource === "stock" && can("operations.manage") && (
-            <Button
-              secondary
-              onClick={() => navigate("control-material-counts")}
-            >
-              Counts & losses
-            </Button>
-          )}
-          {["stock", "deliveries", "expenses"].includes(resource) &&
-            can("finance.export") && (
-              <a
-                className="export-link"
-                href={"/api/simple/export/" + resource + "/xlsx" + query}
-              >
-                Export Excel
-              </a>
-            )}
-
-          {["stock", "deliveries", "expenses"].includes(resource) &&
-            can("finance.export") && (
-              <a
-                className="export-link"
-                href={"/api/simple/export/" + resource + "/pdf" + query}
-              >
-                PDF
-              </a>
-            )}
           {resource === "stock" && can("operations.manage") && (
             <>
               <Button onClick={() => action("pickup")}>
@@ -416,8 +389,75 @@ export function SimpleWorkspace({
               Open Full ERP workspace
             </Button>
           )}
+          {page === "simple-reports" && can("finance.export") && (
+            <>
+              <a
+                className="export-link"
+                href={"/api/simple/export/period-summary/xlsx" + query}
+              >
+                Period summary Excel
+              </a>
+              <a
+                className="export-link"
+                href={"/api/simple/export/period-summary/pdf" + query}
+              >
+                Period summary PDF
+              </a>
+            </>
+          )}
         </div>
       </div>
+      {["stock", "deliveries", "expenses", "salaries"].includes(resource) &&
+        ((resource === "stock" &&
+          (can("finance.view") || can("operations.manage"))) ||
+          (resource === "salaries" && can("hr.view")) ||
+          (["stock", "deliveries", "expenses"].includes(resource) &&
+            can("finance.export"))) && (
+          <div className="utility-bar">
+            <div>
+              {resource === "stock" && can("finance.view") && (
+                <Button
+                  secondary
+                  onClick={() => navigate("simple-purchases")}
+                >
+                  Purchases
+                </Button>
+              )}
+              {resource === "stock" && can("operations.manage") && (
+                <Button
+                  secondary
+                  onClick={() => navigate("control-material-counts")}
+                >
+                  Counts & losses
+                </Button>
+              )}
+              {resource === "salaries" && can("hr.view") && (
+                <Button secondary onClick={() => navigate("control-payroll")}>
+                  Payroll & payslips
+                </Button>
+              )}
+            </div>
+            <div>
+              {["stock", "deliveries", "expenses"].includes(resource) &&
+                can("finance.export") && (
+                  <>
+                    <a
+                      className="export-link"
+                      href={"/api/simple/export/" + resource + "/xlsx" + query}
+                    >
+                      Export Excel
+                    </a>
+                    <a
+                      className="export-link"
+                      href={"/api/simple/export/" + resource + "/pdf" + query}
+                    >
+                      PDF
+                    </a>
+                  </>
+                )}
+            </div>
+          </div>
+        )}
       {["deliveries", "expenses", "salaries", "reports"].includes(resource) && (
         <div className="daily-filters">
           <div className="period-presets" role="group" aria-label="Period range">
@@ -475,129 +515,156 @@ export function SimpleWorkspace({
       )}
       {loading ? (
         <div className="panel simple-loading">Loading…</div>
-      ) : overview && summary ? (
+      ) : page === "dashboard" && summary ? (
         <>
-          <div className="workspace-banner">
-            <div className="banner-icon">
-              <Package size={22} />
-            </div>
-            <div>
-              <strong>Everything moving. Every cost accounted for.</strong>
-              <p>
-                Stock, deliveries and finances for{" "}
-                {warehouse
-                  ? context.warehouses.find((w) => String(w.id) === warehouse)
-                      ?.name
-                  : "all your warehouses"}
-                .
-              </p>
-            </div>
-            <span className="scope-pill">Warehouse overview</span>
-          </div>
-          <div className="section-heading">
-            <h2>Quick actions</h2>
-            <span>Keep your day moving</span>
-          </div>
           <div className="simple-actions">
             {shortcuts
               .filter((s) => can(s.permission))
               .map((s) => (
-                <button key={s.kind} onClick={() => action(s.kind)}>
-                  <s.icon size={22} />
+                <button
+                  key={s.kind}
+                  className={s.kind === "pickup" ? "shortcut-primary" : ""}
+                  onClick={() => action(s.kind)}
+                >
+                  <s.icon size={20} />
                   <span>{s.label}</span>
                   <ArrowUpRight size={16} />
                 </button>
               ))}
           </div>
-          <div className="section-heading">
-            <h2>At a glance</h2>
-            <span>Financial period · AED</span>
-          </div>
-          <div className="simple-metrics">
-            {can("operations.view") && (
-              <>
+          {summary.finance && (
+            <>
+              <div className="section-heading">
+                <h2>Financial snapshot</h2>
+                <span>All dates · AED</span>
+              </div>
+              <div className="simple-metrics">
                 <article className="panel">
-                  <Package size={21} />
-                  <span>Stock available</span>
-                  <strong>
-                    {summary.stock.length
-                      ? summary.stock
-                          .map(
-                            (s: Row) =>
-                              `${number(s.available)} ${unit(s.unit)}`,
-                          )
-                          .join(" · ")
-                      : "0"}
-                  </strong>
-                </article>
-                <article className="panel">
-                  <Truck size={21} />
-                  <span>Stock delivered</span>
-                  <strong>
-                    {summary.stock.length
-                      ? summary.stock
-                          .map(
-                            (s: Row) =>
-                              `${number(s.delivered)} ${unit(s.unit)}`,
-                          )
-                          .join(" · ")
-                      : "0"}
-                  </strong>
-                </article>
-              </>
-            )}
-            {summary.finance && (
-              <>
-                <article className="panel">
-                  <Wallet size={21} />
+                  <Wallet size={20} />
                   <span>Total income</span>
                   <strong>AED {money(summary.finance.income)}</strong>
                 </article>
                 <article className="panel">
-                  <Receipt size={21} />
-                  <span>Expenses</span>
-                  <strong>AED {money(summary.finance.expenses)}</strong>
-                  <small>Includes salaries recorded</small>
-                </article>
-                <article className="panel">
-                  <Package size={21} />
+                  <Package size={20} />
                   <span>Cost of delivered stock</span>
                   <strong>AED {money(summary.finance.stock_cost)}</strong>
                 </article>
                 <article className="panel">
-                  <Wallet size={21} />
+                  <Receipt size={20} />
+                  <span>Expenses</span>
+                  <strong>AED {money(summary.finance.expenses)}</strong>
+                  <small>Includes salaries recorded</small>
+                </article>
+                <article
+                  className={
+                    "panel " +
+                    (Number(summary.finance.profit) > 0
+                      ? "kpi-positive"
+                      : Number(summary.finance.profit) < 0
+                        ? "kpi-negative"
+                        : "")
+                  }
+                >
+                  <Wallet size={20} />
                   <span>Profit / loss</span>
                   <strong>AED {money(summary.finance.profit)}</strong>
                 </article>
-              </>
-            )}
-            {summary.salary_paid !== null && (
+              </div>
+            </>
+          )}
+          {(can("operations.view") || summary.salary_paid !== null) && (
+            <>
+              <div className="section-heading">
+                <h2>Operations & payroll</h2>
+                <span>Current balances</span>
+              </div>
+              <div className="simple-metrics">
+                {can("operations.view") && (
+                  <>
+                    <article className="panel">
+                      <Package size={20} />
+                      <span>Stock available</span>
+                      <strong>
+                        {summary.stock.length
+                          ? summary.stock
+                              .map(
+                                (s: Row) =>
+                                  `${number(s.available)} ${unit(s.unit)}`,
+                              )
+                              .join(" · ")
+                          : "0"}
+                      </strong>
+                    </article>
+                    <article className="panel">
+                      <Truck size={20} />
+                      <span>Stock delivered</span>
+                      <strong>
+                        {summary.stock.length
+                          ? summary.stock
+                              .map(
+                                (s: Row) =>
+                                  `${number(s.delivered)} ${unit(s.unit)}`,
+                              )
+                              .join(" · ")
+                          : "0"}
+                      </strong>
+                    </article>
+                  </>
+                )}
+                {summary.salary_paid !== null && (
+                  <>
+                    <article className="panel">
+                      <Users size={20} />
+                      <span>Salaries paid</span>
+                      <strong>AED {money(summary.salary_paid)}</strong>
+                    </article>
+                    <article className="panel">
+                      <Users size={20} />
+                      <span>Salaries still due</span>
+                      <strong>AED {money(summary.salary_due)}</strong>
+                    </article>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+          {can("operations.view") &&
+            (summary.category_breakdown?.length ?? 0) > 0 && (
               <>
-                <article className="panel">
-                  <Users size={21} />
-                  <span>Salaries paid</span>
-                  <strong>AED {money(summary.salary_paid)}</strong>
-                </article>
-                <article className="panel">
-                  <Users size={21} />
-                  <span>Salaries still due</span>
-                  <strong>AED {money(summary.salary_due)}</strong>
-                </article>
+                <div className="section-heading">
+                  <h2>Skin inventory by category</h2>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => navigate("simple-stock")}
+                  >
+                    Open Stock <ArrowUpRight size={14} />
+                  </button>
+                </div>
+                <div className="skin-grid">
+                  {summary.category_breakdown
+                    .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
+                    .map((cat: Row) => (
+                      <article className="panel skin-card" key={cat.name}>
+                        <header>
+                          <span>{cat.name}</span>
+                          <small>{number(cat.pieces_in)} in</small>
+                        </header>
+                        <strong>
+                          {number(cat.on_hand)} {unit(cat.unit)}
+                        </strong>
+                        <small>{number(cat.pieces_out)} shipped</small>
+                      </article>
+                    ))}
+                </div>
               </>
             )}
-          </div>
-          <p className="muted">
-            Financial totals follow the selected period and warehouse. Stock and
-            salary balances are current. Stock purchases become a cost of
-            delivered stock when sent out; paying a recorded salary does not
-            charge it twice.
-          </p>
           {can("operations.view") && (
             <section className="panel recent-deliveries">
               <header>
                 <div>
                   <h2>Latest deliveries</h2>
-                  <p>Your most recent stock movements out.</p>
+                  <p>Most recent stock movements out.</p>
                 </div>
                 <Button secondary onClick={() => navigate("simple-deliveries")}>
                   View all <ArrowUpRight size={15} />
@@ -662,263 +729,335 @@ export function SimpleWorkspace({
               </div>
             </section>
           )}
-          {page === "simple-reports" && (
-            <>
-              {(summary.category_breakdown?.length ?? 0) > 0 && (
-                <section className="panel summary-section">
-                  <h2>Skin categories — purchase vs. sale & profit</h2>
-                  <p>
-                    Purchase cost per category stays separate from export / sale
-                    pricing so margin is clear per category.
-                  </p>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Category</th>
-                          <th>Purchased</th>
-                          {summary.finance && <th>Avg buy AED</th>}
-                          {summary.finance && <th>Purchase AED</th>}
-                          <th>Shipped / out</th>
-                          {summary.finance && <th>Avg sale AED</th>}
-                          {summary.finance && <th>Sales AED</th>}
-                          {summary.finance && <th>COGS AED</th>}
-                          {summary.finance && <th>Gross profit AED</th>}
-                          <th>On hand</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {summary.category_breakdown.map((cat: Row) => (
-                          <tr key={cat.name}>
-                            <td>
-                              <strong>{cat.name}</strong>
-                            </td>
-                            <td>
-                              {number(cat.pieces_in)} {unit(cat.unit)}
-                            </td>
-                            {summary.finance && (
-                              <td>{money(cat.avg_purchase_price)}</td>
+        </>
+      ) : page === "simple-reports" && summary ? (
+        <>
+          {summary.finance && (
+            <div className="simple-metrics">
+              <article className="panel">
+                <Wallet size={20} />
+                <span>Sales / exports</span>
+                <strong>AED {money(summary.finance.income)}</strong>
+              </article>
+              <article className="panel">
+                <Package size={20} />
+                <span>Cost of sold skins</span>
+                <strong>AED {money(summary.finance.stock_cost)}</strong>
+              </article>
+              <article className="panel">
+                <Receipt size={20} />
+                <span>Combined expenses</span>
+                <strong>AED {money(summary.finance.expenses)}</strong>
+                <small>All cost categories & payroll</small>
+              </article>
+              <article
+                className={
+                  "panel " +
+                  (Number(summary.finance.profit) > 0
+                    ? "kpi-positive"
+                    : Number(summary.finance.profit) < 0
+                      ? "kpi-negative"
+                      : "")
+                }
+              >
+                <Wallet size={20} />
+                <span>Net profit / loss</span>
+                <strong>AED {money(summary.finance.profit)}</strong>
+              </article>
+            </div>
+          )}
+          {(summary.category_breakdown?.length ?? 0) > 0 && (
+            <section className="panel summary-section">
+              <h2>Skin categories — purchase vs. sale & profit</h2>
+              <p>
+                Purchase cost per category stays separate from export / sale
+                pricing so margin is clear per category.
+              </p>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Category</th>
+                      <th className="numeric">Purchased</th>
+                      {summary.finance && <th className="numeric">Avg buy AED</th>}
+                      {summary.finance && <th className="numeric">Purchase AED</th>}
+                      <th className="numeric">Shipped / out</th>
+                      {summary.finance && <th className="numeric">Avg sale AED</th>}
+                      {summary.finance && <th className="numeric">Sales AED</th>}
+                      {summary.finance && <th className="numeric">COGS AED</th>}
+                      {summary.finance && <th className="numeric">Gross profit AED</th>}
+                      <th className="numeric">On hand</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.category_breakdown.map((cat: Row) => (
+                      <tr key={cat.name}>
+                        <td>
+                          <strong>{cat.name}</strong>
+                        </td>
+                        <td className="numeric">
+                          {number(cat.pieces_in)} {unit(cat.unit)}
+                        </td>
+                        {summary.finance && (
+                          <td className="numeric">
+                            {money(cat.avg_purchase_price)}
+                          </td>
+                        )}
+                        {summary.finance && (
+                          <td className="numeric">{money(cat.purchase_total)}</td>
+                        )}
+                        <td className="numeric">
+                          {number(cat.pieces_out)} {unit(cat.unit)}
+                        </td>
+                        {summary.finance && (
+                          <td className="numeric">{money(cat.avg_sale_price)}</td>
+                        )}
+                        {summary.finance && (
+                          <td className="numeric">{money(cat.sales_total)}</td>
+                        )}
+                        {summary.finance && (
+                          <td className="numeric">{money(cat.cogs)}</td>
+                        )}
+                        {summary.finance && (
+                          <td className="numeric">
+                            <strong>{money(cat.gross_profit)}</strong>
+                          </td>
+                        )}
+                        <td className="numeric">
+                          {number(cat.on_hand)} {unit(cat.unit)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {summary.finance && (
+                    <tfoot>
+                      <tr>
+                        <td>
+                          <strong>Combined total</strong>
+                        </td>
+                        <td className="numeric">
+                          {number(
+                            summary.category_breakdown.reduce(
+                              (a: number, c: Row) =>
+                                a + Number(c.pieces_in ?? 0),
+                              0,
+                            ),
+                          )}
+                        </td>
+                        <td className="numeric">—</td>
+                        <td className="numeric">
+                          {money(
+                            summary.category_breakdown.reduce(
+                              (a: number, c: Row) =>
+                                a + Number(c.purchase_total ?? 0),
+                              0,
+                            ),
+                          )}
+                        </td>
+                        <td className="numeric">
+                          {number(
+                            summary.category_breakdown.reduce(
+                              (a: number, c: Row) =>
+                                a + Number(c.pieces_out ?? 0),
+                              0,
+                            ),
+                          )}
+                        </td>
+                        <td className="numeric">—</td>
+                        <td className="numeric">
+                          {money(
+                            summary.category_breakdown.reduce(
+                              (a: number, c: Row) =>
+                                a + Number(c.sales_total ?? 0),
+                              0,
+                            ),
+                          )}
+                        </td>
+                        <td className="numeric">
+                          {money(
+                            summary.category_breakdown.reduce(
+                              (a: number, c: Row) => a + Number(c.cogs ?? 0),
+                              0,
+                            ),
+                          )}
+                        </td>
+                        <td className="numeric">
+                          <strong>
+                            {money(
+                              summary.category_breakdown.reduce(
+                                (a: number, c: Row) =>
+                                  a + Number(c.gross_profit ?? 0),
+                                0,
+                              ),
                             )}
-                            {summary.finance && (
-                              <td>{money(cat.purchase_total)}</td>
-                            )}
-                            <td>
-                              {number(cat.pieces_out)} {unit(cat.unit)}
-                            </td>
-                            {summary.finance && (
-                              <td>{money(cat.avg_sale_price)}</td>
-                            )}
-                            {summary.finance && <td>{money(cat.sales_total)}</td>}
-                            {summary.finance && <td>{money(cat.cogs)}</td>}
-                            {summary.finance && (
-                              <td>
-                                <strong>{money(cat.gross_profit)}</strong>
-                              </td>
-                            )}
-                            <td>
-                              {number(cat.on_hand)} {unit(cat.unit)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      {summary.finance && (
-                        <tfoot>
-                          <tr>
-                            <td>
-                              <strong>Combined total</strong>
-                            </td>
-                            <td>
-                              {number(
-                                summary.category_breakdown.reduce(
-                                  (a: number, c: Row) =>
-                                    a + Number(c.pieces_in ?? 0),
-                                  0,
+                          </strong>
+                        </td>
+                        <td className="numeric">
+                          {number(
+                            summary.category_breakdown.reduce(
+                              (a: number, c: Row) => a + Number(c.on_hand ?? 0),
+                              0,
+                            ),
+                          )}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </section>
+          )}
+          <div className="report-grid">
+            {(summary.expense_breakdown?.length ?? 0) > 0 && (
+              <section className="panel summary-section">
+                <h2>Operational expenses by type (combined)</h2>
+                <p>
+                  Combined spending across warehouse, vehicle, driver, fuel,
+                  maintenance, salt, salaries, and other costs.
+                </p>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Expense type</th>
+                        <th>Share</th>
+                        <th className="numeric">Entries</th>
+                        <th className="numeric">Total AED</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.expense_breakdown.map((exp: Row) => {
+                        const pct =
+                          Number(summary.expense_total) > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (Number(exp.amount) /
+                                    Number(summary.expense_total)) *
+                                    100,
                                 ),
-                              )}
-                            </td>
-                            <td>—</td>
-                            <td>
-                              {money(
-                                summary.category_breakdown.reduce(
-                                  (a: number, c: Row) =>
-                                    a + Number(c.purchase_total ?? 0),
-                                  0,
-                                ),
-                              )}
-                            </td>
-                            <td>
-                              {number(
-                                summary.category_breakdown.reduce(
-                                  (a: number, c: Row) =>
-                                    a + Number(c.pieces_out ?? 0),
-                                  0,
-                                ),
-                              )}
-                            </td>
-                            <td>—</td>
-                            <td>
-                              {money(
-                                summary.category_breakdown.reduce(
-                                  (a: number, c: Row) =>
-                                    a + Number(c.sales_total ?? 0),
-                                  0,
-                                ),
-                              )}
-                            </td>
-                            <td>
-                              {money(
-                                summary.category_breakdown.reduce(
-                                  (a: number, c: Row) => a + Number(c.cogs ?? 0),
-                                  0,
-                                ),
-                              )}
-                            </td>
-                            <td>
-                              <strong>
-                                {money(
-                                  summary.category_breakdown.reduce(
-                                    (a: number, c: Row) =>
-                                      a + Number(c.gross_profit ?? 0),
-                                    0,
-                                  ),
-                                )}
-                              </strong>
-                            </td>
-                            <td>
-                              {number(
-                                summary.category_breakdown.reduce(
-                                  (a: number, c: Row) =>
-                                    a + Number(c.on_hand ?? 0),
-                                  0,
-                                ),
-                              )}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      )}
-                    </table>
-                  </div>
-                </section>
-              )}
-              {(summary.expense_breakdown?.length ?? 0) > 0 && (
-                <section className="panel summary-section">
-                  <h2>Operational expenses by type (combined)</h2>
-                  <p>
-                    Combined operational spending across warehouse, vehicle,
-                    driver, fuel/petrol, maintenance, salt, salaries and other
-                    costs.
-                  </p>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Expense type</th>
-                          <th>Entries</th>
-                          <th>Total AED</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {summary.expense_breakdown.map((exp: Row) => (
+                              )
+                            : 0;
+                        return (
                           <tr key={exp.category}>
                             <td>
                               <strong>{exp.category}</strong>
                             </td>
-                            <td>{exp.count}</td>
-                            <td>{money(exp.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <td>
-                            <strong>Combined expenses total</strong>
-                          </td>
-                          <td>
-                            {summary.expense_breakdown.reduce(
-                              (a: number, e: Row) => a + Number(e.count ?? 0),
-                              0,
-                            )}
-                          </td>
-                          <td>
-                            <strong>{money(summary.expense_total)}</strong>
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                </section>
-              )}
-              {(summary.facility_breakdown?.length ?? 0) > 0 && (
-                <section className="panel summary-section">
-                  <h2>Pickups by slaughterhouse / facility</h2>
-                  <p>
-                    Skins collected in the selected period grouped by originating
-                    facility.
-                  </p>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Facility</th>
-                          <th>Pickups</th>
-                          <th>Goat</th>
-                          <th>Cow</th>
-                          <th>Sheep</th>
-                          <th>Camel</th>
-                          <th>Total pieces</th>
-                          {summary.finance && <th>Purchase AED</th>}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {summary.facility_breakdown.map((fac: Row) => (
-                          <tr key={fac.supplier_id ?? fac.facility}>
                             <td>
-                              <strong>{fac.facility}</strong>
+                              <div className="expense-bar-wrap">
+                                <div className="expense-bar-track">
+                                  <div
+                                    className="expense-bar-fill"
+                                    style={{ width: pct + "%" }}
+                                  />
+                                </div>
+                                <span className="muted">{pct}%</span>
+                              </div>
                             </td>
-                            <td>{fac.pickups_count}</td>
-                            <td>{number(fac.categories?.Goat)}</td>
-                            <td>{number(fac.categories?.Cow)}</td>
-                            <td>{number(fac.categories?.Sheep)}</td>
-                            <td>{number(fac.categories?.Camel)}</td>
-                            <td>
-                              <strong>{number(fac.pieces_in)}</strong>
-                            </td>
-                            {summary.finance && (
-                              <td>{money(fac.purchase_total)}</td>
-                            )}
+                            <td className="numeric">{exp.count}</td>
+                            <td className="numeric">{money(exp.amount)}</td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              )}
-              {can("finance.export") && (
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td colSpan={2}>
+                          <strong>Combined expenses total</strong>
+                        </td>
+                        <td className="numeric">
+                          {summary.expense_breakdown.reduce(
+                            (a: number, e: Row) => a + Number(e.count ?? 0),
+                            0,
+                          )}
+                        </td>
+                        <td className="numeric">
+                          <strong>{money(summary.expense_total)}</strong>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </section>
+            )}
+            {(summary.facility_breakdown?.length ?? 0) > 0 && (
+              <section className="panel summary-section">
+                <h2>Pickups by slaughterhouse / facility</h2>
                 <p>
-                  <a
-                    className="export-link"
-                    href={"/api/simple/export/period-summary/xlsx" + query}
-                  >
-                    Download period summary Excel
-                  </a>{" "}
-                  ·{" "}
-                  <a
-                    className="export-link"
-                    href={"/api/simple/export/period-summary/pdf" + query}
-                  >
-                    Download period summary PDF
-                  </a>{" "}
-                  ·{" "}
-                  <a href={"/api/exports/report/pdf" + query}>
-                    Full report PDF
-                  </a>{" "}
-                  ·{" "}
-                  <a href={"/api/exports/report/xlsx" + query}>
-                    Full report Excel
-                  </a>
+                  Skins collected in the selected period grouped by originating
+                  facility.
                 </p>
-              )}
-            </>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Facility</th>
+                        <th className="numeric">Pickups</th>
+                        <th className="numeric">Goat</th>
+                        <th className="numeric">Cow</th>
+                        <th className="numeric">Sheep</th>
+                        <th className="numeric">Camel</th>
+                        <th className="numeric">Total pcs</th>
+                        {summary.finance && (
+                          <th className="numeric">Purchase AED</th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.facility_breakdown.map((fac: Row) => (
+                        <tr key={fac.supplier_id ?? fac.facility}>
+                          <td>
+                            <strong>{fac.facility}</strong>
+                          </td>
+                          <td className="numeric">{fac.pickups_count}</td>
+                          <td className="numeric">
+                            {number(fac.categories?.Goat)}
+                          </td>
+                          <td className="numeric">
+                            {number(fac.categories?.Cow)}
+                          </td>
+                          <td className="numeric">
+                            {number(fac.categories?.Sheep)}
+                          </td>
+                          <td className="numeric">
+                            {number(fac.categories?.Camel)}
+                          </td>
+                          <td className="numeric">
+                            <strong>{number(fac.pieces_in)}</strong>
+                          </td>
+                          {summary.finance && (
+                            <td className="numeric">
+                              {money(fac.purchase_total)}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+          </div>
+          {can("finance.export") && (
+            <div className="utility-bar" style={{ marginTop: 16 }}>
+              <span className="muted">
+                Export period summary or full accounting ledger
+              </span>
+              <div>
+                <a
+                  className="export-link"
+                  href={"/api/exports/report/pdf" + query}
+                >
+                  Full report PDF
+                </a>
+                <a
+                  className="export-link"
+                  href={"/api/exports/report/xlsx" + query}
+                >
+                  Full report Excel
+                </a>
+              </div>
+            </div>
           )}
         </>
       ) : resource === "accounting" ? (
@@ -1069,9 +1208,9 @@ export function SimpleWorkspace({
       ) : (
         <>
           {resource === "stock" &&
-            (stockSummary?.category_breakdown?.length ?? 0) > 0 && (
+            (summary?.category_breakdown?.length ?? 0) > 0 && (
               <div className="skin-grid">
-                {stockSummary!.category_breakdown
+                {summary!.category_breakdown
                   .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
                   .map((cat: Row) => (
                     <article className="panel skin-card" key={cat.name}>
@@ -1121,15 +1260,32 @@ export function SimpleWorkspace({
               return keys.length ? (
                 <div className="expense-chips">
                   {keys.map((k) => (
-                    <div className="expense-chip" key={k}>
+                    <button
+                      type="button"
+                      className={
+                        "expense-chip" +
+                        (expenseCategory === k ? " active" : "")
+                      }
+                      key={k}
+                      onClick={() =>
+                        setExpenseCategory((prev) => (prev === k ? "all" : k))
+                      }
+                    >
                       <span>{k}</span>
                       <strong>AED {money(totals[k])}</strong>
-                    </div>
+                    </button>
                   ))}
-                  <div className="expense-chip">
+                  <button
+                    type="button"
+                    className={
+                      "expense-chip" +
+                      (expenseCategory === "all" ? " active" : "")
+                    }
+                    onClick={() => setExpenseCategory("all")}
+                  >
                     <span>Combined expenses</span>
                     <strong>AED {money(grand)}</strong>
-                  </div>
+                  </button>
                 </div>
               ) : null;
             })()}
@@ -2009,6 +2165,24 @@ function SimpleForm({
     <Modal title={title} onClose={close}>
       <form onSubmit={submit}>
         <div className="modal-body">
+          <p className="modal-subtitle">
+            {
+              (
+                {
+                  stock:
+                    "Record incoming skins or materials and assign a purchase cost.",
+                  delivery:
+                    "Record outgoing skins for shipment/export and optional customer sale pricing.",
+                  expense:
+                    "Track operational spending by expense type in the selected warehouse.",
+                  salary:
+                    "Record monthly salary accrual, wage payment, or employee advance.",
+                  employee: "Register a worker or driver in this warehouse.",
+                  payment: "Record customer payment received against this sale.",
+                } as Record<string, string>
+              )[kind]
+            }
+          </p>
           {kind === "stock" && (
             <div
               className="skin-category-chips"
