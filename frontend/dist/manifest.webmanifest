@@ -1,0 +1,8 @@
+{
+  "name": "HIDES ERP",
+  "short_name": "HIDES",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fa",
+  "theme_color": "#087e8b"
+}
