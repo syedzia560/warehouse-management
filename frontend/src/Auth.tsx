@@ -4,7 +4,6 @@ import {
   Mail,
   Lock,
   ShieldCheck,
-  KeyRound,
   ArrowRight,
   ArrowLeft,
   Eye,
@@ -23,7 +22,6 @@ export function Login({ onLogin }: { onLogin: () => void }) {
     email: reset.get("email") ?? "",
     password: "",
     password_confirmation: "",
-    code: "",
     token: reset.get("token") ?? "",
   });
   const [showPassword, setShowPassword] = useState(false);
@@ -32,11 +30,7 @@ export function Login({ onLogin }: { onLogin: () => void }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api("/session")
-      .then((s) => {
-        if (s.requires_mfa) setMode("mfa");
-      })
-      .catch((e) => setError(e.message));
+    api("/session").catch((e) => setError(e.message));
   }, []);
 
   const change = (key: string, value: string) =>
@@ -64,22 +58,18 @@ export function Login({ onLogin }: { onLogin: () => void }) {
         <section className="login-card">
           <header className="login-header">
             <h1>
-              {mode === "mfa"
-                ? "Two-factor verification"
-                : mode === "forgot"
-                  ? "Reset your password"
-                  : mode === "reset"
-                    ? "Choose a new password"
-                    : "Welcome back"}
+              {mode === "forgot"
+                ? "Reset your password"
+                : mode === "reset"
+                  ? "Choose a new password"
+                  : "Welcome back"}
             </h1>
             <p>
-              {mode === "mfa"
-                ? "Enter the 6-digit code from your authenticator app or an unused recovery code."
-                : mode === "forgot"
-                  ? "Enter your account email and we will send a password reset link."
-                  : mode === "reset"
-                    ? "Your existing two-factor protection will remain enabled."
-                    : "Sign in to manage stock, deliveries, and daily accounts."}
+              {mode === "forgot"
+                ? "Enter your account email and we will send a password reset link."
+                : mode === "reset"
+                  ? "Enter and confirm a new password for your account."
+                  : "Sign in to manage stock, deliveries, and daily accounts."}
             </p>
           </header>
 
@@ -92,16 +82,10 @@ export function Login({ onLogin }: { onLogin: () => void }) {
               setMessage("");
               try {
                 if (mode === "login") {
-                  const result = await api("/login", "POST", {
+                  await api("/login", "POST", {
                     email: form.email,
                     password: form.password,
                   });
-                  if (result.requires_mfa) {
-                    setMode("mfa");
-                    change("password", "");
-                  } else onLogin();
-                } else if (mode === "mfa") {
-                  await api("/login/mfa", "POST", { code: form.code });
                   onLogin();
                 } else if (mode === "forgot") {
                   const r = await api("/forgot-password", "POST", {
@@ -128,23 +112,21 @@ export function Login({ onLogin }: { onLogin: () => void }) {
               }
             }}
           >
-            {mode !== "mfa" && (
-              <div className="field">
-                <label htmlFor="auth-email">Email address</label>
-                <div className="login-input-wrap">
-                  <Mail size={16} className="login-input-icon" aria-hidden="true" />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="name@company.com"
-                    required
-                    value={form.email}
-                    onChange={(e) => change("email", e.target.value)}
-                  />
-                </div>
+            <div className="field">
+              <label htmlFor="auth-email">Email address</label>
+              <div className="login-input-wrap">
+                <Mail size={16} className="login-input-icon" aria-hidden="true" />
+                <input
+                  id="auth-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="name@company.com"
+                  required
+                  value={form.email}
+                  onChange={(e) => change("email", e.target.value)}
+                />
               </div>
-            )}
+            </div>
 
             {(mode === "login" || mode === "reset") && (
               <div className="field">
@@ -195,30 +177,11 @@ export function Login({ onLogin }: { onLogin: () => void }) {
                   label: "Confirm new password",
                   type: "password",
                   required: true,
-                  hint: "At least 12 characters, mixed case and numbers.",
+                  hint: "At least 6 characters.",
                 }}
                 value={form.password_confirmation}
                 onChange={(v) => change("password_confirmation", v)}
               />
-            )}
-
-            {mode === "mfa" && (
-              <div className="field">
-                <label htmlFor="auth-code">Verification or recovery code</label>
-                <div className="login-input-wrap">
-                  <KeyRound size={16} className="login-input-icon" aria-hidden="true" />
-                  <input
-                    id="auth-code"
-                    required
-                    autoComplete="one-time-code"
-                    autoFocus
-                    placeholder="000 000"
-                    value={form.code}
-                    onChange={(e) => change("code", e.target.value)}
-                    maxLength={64}
-                  />
-                </div>
-              </div>
             )}
 
             {error && (
@@ -235,8 +198,6 @@ export function Login({ onLogin }: { onLogin: () => void }) {
             <Button type="submit" disabled={busy}>
               {busy ? (
                 <LoaderCircle size={17} className="spin" />
-              ) : mode === "mfa" ? (
-                "Verify & sign in"
               ) : mode === "forgot" ? (
                 "Send reset link"
               ) : mode === "reset" ? (

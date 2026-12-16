@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rules\Password;
 
 Artisan::command('hides:owner {email} {--name=Owner}', function () {
     if (User::exists()) {
@@ -15,8 +14,8 @@ Artisan::command('hides:owner {email} {--name=Owner}', function () {
 
         return 1;
     }
-    $data = ['email' => $this->argument('email'), 'name' => $this->option('name'), 'password' => $this->secret('Choose an owner password (12+ characters, mixed case and numbers)')];
-    $v = Validator::make($data, ['email' => 'required|email|max:255', 'name' => 'required|string|max:255', 'password' => ['required', new PasswordBytes, Password::min(12)->mixedCase()->numbers()]]);
+    $data = ['email' => $this->argument('email'), 'name' => $this->option('name'), 'password' => $this->secret('Choose an owner password (at least 6 characters)')];
+    $v = Validator::make($data, ['email' => 'required|email|max:255', 'name' => 'required|string|max:255', 'password' => ['required', 'string', 'min:6', 'max:72', new PasswordBytes]]);
     if ($v->fails()) {
         $this->error($v->errors()->first());
 

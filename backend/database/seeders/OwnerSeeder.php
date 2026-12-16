@@ -7,7 +7,6 @@ use App\Rules\PasswordBytes;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rules\Password;
 use RuntimeException;
 
 class OwnerSeeder extends Seeder
@@ -49,7 +48,7 @@ class OwnerSeeder extends Seeder
         $validator = Validator::make($data, [
             'email' => ['required', 'email', 'max:255'],
             'name' => ['required', 'string', 'max:255'],
-            'password' => ['required', new PasswordBytes, Password::min(12)->mixedCase()->numbers()],
+            'password' => ['required', 'string', 'min:6', 'max:72', new PasswordBytes],
         ]);
 
         if ($validator->fails()) {
