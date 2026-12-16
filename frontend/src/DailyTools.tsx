@@ -398,12 +398,27 @@ export function DailyTools({
   const can = (p: string) => context.permissions.includes(p);
   const [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
+    [preset, setPreset] = useState("all"),
     [data, setData] = useState<Row>({ data: [] }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [search, setSearch] = useState(""),
     [options, setOptions] = useState<Row | null>(null),
     [action, setAction] = useState<Action | null>(null);
+  const applyPreset = (next: string) => {
+    setPreset(next);
+    if (next === "all") {
+      setFrom("");
+      setTo("");
+    } else {
+      const m = next === "1m" ? 1 : next === "2m" ? 2 : 4;
+      const [y, mo, da] = today().split("-").map(Number);
+      const dt = new Date(Date.UTC(y, mo - 1 - m, da));
+      if (dt.getUTCDate() !== da) dt.setUTCDate(0);
+      setFrom(dt.toISOString().slice(0, 10));
+      setTo(today());
+    }
+  };
   const [paymentHistory, setPaymentHistory] = useState<Row | null>(null);
   const params = new URLSearchParams();
   if (warehouse) params.set("warehouse_id", warehouse);
@@ -491,12 +506,32 @@ export function DailyTools({
       <div className="daily-filters">
         {resource !== "customer-balances" && (
           <>
+            <div className="period-presets" role="group" aria-label="Period range">
+              {[
+                ["1m", "1 month"],
+                ["2m", "2 months"],
+                ["4m", "4 months"],
+                ["all", "All time"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={preset === id ? "selected" : ""}
+                  onClick={() => applyPreset(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <label>
               From
               <input
                 type="date"
                 value={from}
-                onChange={(e) => setFrom(e.target.value)}
+                onChange={(e) => {
+                  setPreset("");
+                  setFrom(e.target.value);
+                }}
               />
             </label>
             <label>
@@ -505,7 +540,10 @@ export function DailyTools({
                 type="date"
                 value={to}
                 min={from || undefined}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(e) => {
+                  setPreset("");
+                  setTo(e.target.value);
+                }}
               />
             </label>
           </>

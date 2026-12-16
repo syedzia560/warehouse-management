@@ -864,20 +864,14 @@ export default function App() {
                 launch={launch}
               />
             )}
-            <span className="timezone">Asia/Dubai</span>
-            <span className="connection">
-              <span className="live-dot" /> Connected
-            </span>
             <button
               className="icon-btn"
               aria-label={dark ? "Use light mode" : "Use dark mode"}
+              title={dark ? "Switch to light mode" : "Switch to dark mode"}
               onClick={() => setDark(!dark)}
             >
               {dark ? <Sun size={19} /> : <Moon size={19} />}
             </button>
-            <div className="avatar small">
-              {context.user.name.slice(0, 2).toUpperCase()}
-            </div>
           </div>
         </header>
         <main className="content" id="main-content" key={page + searchTerm}>
@@ -959,8 +953,8 @@ export default function App() {
             : [
                 ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
                 ["simple-stock", "Stock", Package, "operations.view"],
-                ["simple-expenses", "Expenses", Receipt, "finance.view"],
-                ["simple-salaries", "Salaries", Users, "hr.view"],
+                ["simple-deliveries", "Deliveries", Truck, "operations.view"],
+                ["simple-reports", "Reports", Wallet, "finance.view"],
               ]
           )
             .filter((item) => can(item[3] as string))
