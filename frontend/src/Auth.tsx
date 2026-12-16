@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import {
   Warehouse,
-  BookOpen,
+  Mail,
+  Lock,
   ShieldCheck,
-  LockKeyhole,
+  KeyRound,
   ArrowRight,
+  ArrowLeft,
+  Eye,
+  EyeOff,
   LoaderCircle,
 } from "lucide-react";
 import { api } from "./api";
 import { Button, FieldInput } from "./ui";
+
 export function Login({ onLogin }: { onLogin: () => void }) {
   const reset = new URLSearchParams(location.search);
   const [mode, setMode] = useState(
@@ -21,9 +26,11 @@ export function Login({ onLogin }: { onLogin: () => void }) {
     code: "",
     token: reset.get("token") ?? "",
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     api("/session")
       .then((s) => {
@@ -31,70 +38,53 @@ export function Login({ onLogin }: { onLogin: () => void }) {
       })
       .catch((e) => setError(e.message));
   }, []);
+
   const change = (key: string, value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
+
+  const switchMode = (next: string) => {
+    setMode(next);
+    setError("");
+    setMessage("");
+    setShowPassword(false);
+  };
+
   return (
     <main className="login">
-      <aside>
-        <div className="brand">
-          <div className="brand-mark">H</div>
-          <span>
-            HIDES<span className="brand-light"> ERP</span>
-          </span>
-        </div>
-        <div>
-          <span className="eyebrow">BUILT FOR YOUR OPERATIONS</span>
-          <h1>
-            From collection.
-            <br />
-            To confidence.
-          </h1>
-          <p>
-            One workspace for your warehouse, your partners, and your business
-            finances.
-          </p>
-          <div className="login-points">
-            <span>
-              <Warehouse />
-              Warehouse operations
-            </span>
-            <span>
-              <BookOpen />
-              Connected accounting
-            </span>
-            <span>
-              <ShieldCheck />
-              Controlled access
-            </span>
+      <div className="login-shell">
+        <div className="login-brand-bar">
+          <div className="login-logo" aria-hidden="true">
+            <Warehouse size={20} />
           </div>
-        </div>
-        <small>Ras Al Khaimah, UAE · Asia/Dubai · AED</small>
-      </aside>
-      <section>
-        <div className="login-form">
-          <span className="tag">
-            <LockKeyhole size={14} />
-            Secure workspace
+          <span className="login-brand-name">
+            Warehouse <span>Management</span>
           </span>
-          <h2>
-            {mode === "mfa"
-              ? "Verify your identity"
-              : mode === "forgot"
-                ? "Recover your account"
-                : mode === "reset"
-                  ? "Choose a new password"
-                  : "Welcome back"}
-          </h2>
-          <p>
-            {mode === "mfa"
-              ? "Enter a 6-digit authenticator code or an unused recovery code."
-              : mode === "forgot"
-                ? "We will email a reset link if your account is active."
-                : mode === "reset"
-                  ? "Your existing two-factor protection will stay enabled."
-                  : "Sign in to manage your business."}
-          </p>
+        </div>
+
+        <section className="login-card">
+          <header className="login-header">
+            <h1>
+              {mode === "mfa"
+                ? "Two-factor verification"
+                : mode === "forgot"
+                  ? "Reset your password"
+                  : mode === "reset"
+                    ? "Choose a new password"
+                    : "Welcome back"}
+            </h1>
+            <p>
+              {mode === "mfa"
+                ? "Enter the 6-digit code from your authenticator app or an unused recovery code."
+                : mode === "forgot"
+                  ? "Enter your account email and we will send a password reset link."
+                  : mode === "reset"
+                    ? "Your existing two-factor protection will remain enabled."
+                    : "Sign in to manage stock, deliveries, and daily accounts."}
+            </p>
+          </header>
+
           <form
+            className="login-form"
             onSubmit={async (e) => {
               e.preventDefault();
               setBusy(true);
@@ -139,32 +129,65 @@ export function Login({ onLogin }: { onLogin: () => void }) {
             }}
           >
             {mode !== "mfa" && (
-              <FieldInput
-                field={{
-                  key: "email",
-                  label: "Email address",
-                  type: "email",
-                  required: true,
-                }}
-                value={form.email}
-                onChange={(v) => change("email", v)}
-              />
+              <div className="field">
+                <label htmlFor="auth-email">Email address</label>
+                <div className="login-input-wrap">
+                  <Mail size={16} className="login-input-icon" aria-hidden="true" />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="name@company.com"
+                    required
+                    value={form.email}
+                    onChange={(e) => change("email", e.target.value)}
+                  />
+                </div>
+              </div>
             )}
+
             {(mode === "login" || mode === "reset") && (
-              <label className="field">
-                <span>{mode === "reset" ? "New password" : "Password"}</span>
-                <input
-                  type="password"
-                  autoComplete={
-                    mode === "reset" ? "new-password" : "current-password"
-                  }
-                  required
-                  maxLength={72}
-                  value={form.password}
-                  onChange={(e) => change("password", e.target.value)}
-                />
-              </label>
+              <div className="field">
+                <div className="login-field-head">
+                  <label htmlFor="auth-password">
+                    {mode === "reset" ? "New password" : "Password"}
+                  </label>
+                  {mode === "login" && (
+                    <button
+                      type="button"
+                      className="login-link"
+                      onClick={() => switchMode("forgot")}
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <div className="login-input-wrap login-password">
+                  <Lock size={16} className="login-input-icon" aria-hidden="true" />
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete={
+                      mode === "reset" ? "new-password" : "current-password"
+                    }
+                    placeholder="Enter your password"
+                    required
+                    maxLength={72}
+                    value={form.password}
+                    onChange={(e) => change("password", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="login-eye"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
             )}
+
             {mode === "reset" && (
               <FieldInput
                 field={{
@@ -178,19 +201,26 @@ export function Login({ onLogin }: { onLogin: () => void }) {
                 onChange={(v) => change("password_confirmation", v)}
               />
             )}
+
             {mode === "mfa" && (
-              <label className="field">
-                <span>Verification or recovery code</span>
-                <input
-                  required
-                  autoComplete="one-time-code"
-                  autoFocus
-                  value={form.code}
-                  onChange={(e) => change("code", e.target.value)}
-                  maxLength={64}
-                />
-              </label>
+              <div className="field">
+                <label htmlFor="auth-code">Verification or recovery code</label>
+                <div className="login-input-wrap">
+                  <KeyRound size={16} className="login-input-icon" aria-hidden="true" />
+                  <input
+                    id="auth-code"
+                    required
+                    autoComplete="one-time-code"
+                    autoFocus
+                    placeholder="000 000"
+                    value={form.code}
+                    onChange={(e) => change("code", e.target.value)}
+                    maxLength={64}
+                  />
+                </div>
+              </div>
             )}
+
             {error && (
               <div className="error" role="alert">
                 {error}
@@ -201,6 +231,7 @@ export function Login({ onLogin }: { onLogin: () => void }) {
                 {message}
               </p>
             )}
+
             <Button type="submit" disabled={busy}>
               {busy ? (
                 <LoaderCircle size={17} className="spin" />
@@ -213,30 +244,29 @@ export function Login({ onLogin }: { onLogin: () => void }) {
               ) : (
                 <>
                   Sign in
-                  <ArrowRight size={16} />
+                  <ArrowRight size={16} aria-hidden="true" />
                 </>
               )}
             </Button>
           </form>
-          <button
-            className="text-button"
-            onClick={() => {
-              setMode(mode === "login" ? "forgot" : "login");
-              setError("");
-              setMessage("");
-            }}
-          >
-            {mode === "login" ? "Forgot password?" : "Back to sign in"}
-          </button>
-          <div className="login-note">
-            <ShieldCheck size={19} />
-            <span>
-              Your owner account is created securely during installation.
-              Contact your administrator for access.
-            </span>
-          </div>
-        </div>
-      </section>
+
+          {mode !== "login" && (
+            <button
+              type="button"
+              className="login-back"
+              onClick={() => switchMode("login")}
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              Back to sign in
+            </button>
+          )}
+        </section>
+
+        <p className="login-footer">
+          <ShieldCheck size={14} aria-hidden="true" />
+          <span>Protected workspace · Authorized accounts only</span>
+        </p>
+      </div>
     </main>
   );
 }

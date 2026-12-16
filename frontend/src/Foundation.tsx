@@ -163,7 +163,7 @@ export function SecuritySettings({
                   </p>
                   <code className="secret-key">{setup.secret}</code>
                   <p className="muted">
-                    Account: HIDES ERP. Six digits, 30-second interval, SHA-1.
+                    Account: Warehouse Management. Six digits, 30-second interval, SHA-1.
                     This setup expires after 10 minutes.
                   </p>
                   <FieldInput

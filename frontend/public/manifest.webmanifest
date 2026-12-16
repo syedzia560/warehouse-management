@@ -1,8 +1,8 @@
 {
-  "name": "HIDES ERP",
-  "short_name": "HIDES",
+  "name": "Warehouse Management",
+  "short_name": "Warehouse",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f7fa",
-  "theme_color": "#087e8b"
+  "background_color": "#f8f9fb",
+  "theme_color": "#5531d9"
 }

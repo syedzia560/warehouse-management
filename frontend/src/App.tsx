@@ -206,7 +206,10 @@ function Onboarding({ done }: { done: () => void }) {
   return (
     <main className="onboarding">
       <div className="brand dark">
-        <div className="brand-mark">H</div>HIDES ERP
+        <div className="brand-mark">
+          <Warehouse size={18} />
+        </div>
+        Warehouse Management
       </div>
       <section className="onboarding-card">
         <span className="tag">LET’S SET UP YOUR BUSINESS</span>
@@ -695,9 +698,11 @@ export default function App() {
       </a>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">H</div>
+          <div className="brand-mark">
+            <Warehouse size={18} />
+          </div>
           <span>
-            HIDES<span className="brand-light"> ERP</span>
+            Warehouse<span className="brand-light"> Management</span>
           </span>
           <button
             className="icon-btn mobile-close"
@@ -981,7 +986,7 @@ export default function App() {
         </nav>
         <footer className="app-footer">
           <span>
-            HIDES ERP <span>·</span> {context.company.name}
+            Warehouse Management <span>·</span> {context.company.name}
           </span>
           <span>
             Base currency AED <span>·</span> All times Asia/Dubai

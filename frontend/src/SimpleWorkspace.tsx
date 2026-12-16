@@ -11,6 +11,9 @@ import {
   BookOpen,
   Search,
   SlidersHorizontal,
+  TrendingUp,
+  TrendingDown,
+  Info,
 } from "lucide-react";
 import { api, money, today, type Row } from "./api";
 import {
@@ -101,7 +104,13 @@ const number = (value: unknown) =>
   new Intl.NumberFormat("en", { maximumFractionDigits: 3 }).format(
     Number(value ?? 0),
   );
-const unit = (value: string) => (value === "piece" ? "pieces" : value);
+const unit = (value: string, count?: unknown) =>
+  value === "piece" ? (Number(count) === 1 ? "piece" : "pieces") : value;
+const formatAed = (value: unknown) => {
+  const num = Number(value ?? 0);
+  const abs = money(Math.abs(num));
+  return { negative: num < 0, abs };
+};
 const makeUuid = (): string => {
   if (
     typeof crypto !== "undefined" &&
@@ -324,7 +333,12 @@ export function SimpleWorkspace({
           <h1>{simpleTitles[page]}</h1>
           <p>
             {overview
-              ? "Your stock, expenses and salaries in one place."
+              ? `Stock, deliveries and finances for ${
+                  warehouse
+                    ? (context.warehouses.find((w) => String(w.id) === warehouse)
+                        ?.name ?? "selected warehouse")
+                    : "all your warehouses"
+                }.`
               : resource === "stock"
                 ? "See what is available and what has been delivered."
                 : resource === "deliveries"
@@ -339,6 +353,15 @@ export function SimpleWorkspace({
           </p>
         </div>
         <div className="heading-actions">
+          {overview && (
+            <span className="overview-scope-chip">
+              {warehouse
+                ? (context.warehouses.find((w) => String(w.id) === warehouse)
+                    ?.name ?? "Warehouse")
+                : "All warehouses"}{" "}
+              · AED
+            </span>
+          )}
           {resource === "stock" && can("finance.view") && (
             <Button secondary onClick={() => navigate("simple-purchases")}>
               Purchases
@@ -476,122 +499,238 @@ export function SimpleWorkspace({
       {loading ? (
         <div className="panel simple-loading">Loading…</div>
       ) : overview && summary ? (
-        <>
-          <div className="workspace-banner">
-            <div className="banner-icon">
-              <Package size={22} />
+        <div className="overview-layout">
+          {shortcuts.some((s) => can(s.permission)) && (
+            <div className="overview-actions" role="group" aria-label="Quick actions">
+              {shortcuts
+                .filter((s) => can(s.permission))
+                .map((s) => (
+                  <button
+                    key={s.kind}
+                    type="button"
+                    className="overview-action-btn"
+                    onClick={() => action(s.kind)}
+                  >
+                    <span className="overview-action-icon" aria-hidden="true">
+                      <s.icon size={15} />
+                    </span>
+                    <span>{s.label}</span>
+                  </button>
+                ))}
             </div>
-            <div>
-              <strong>Everything moving. Every cost accounted for.</strong>
-              <p>
-                Stock, deliveries and finances for{" "}
-                {warehouse
-                  ? context.warehouses.find((w) => String(w.id) === warehouse)
-                      ?.name
-                  : "all your warehouses"}
-                .
-              </p>
+          )}
+
+          {summary.finance && (() => {
+            const income = formatAed(summary.finance.income);
+            const stockCost = formatAed(summary.finance.stock_cost);
+            const expenses = formatAed(summary.finance.expenses);
+            const profit = formatAed(summary.finance.profit);
+            const profitNum = Number(summary.finance.profit ?? 0);
+            return (
+              <div className="overview-kpis">
+                <article className="panel kpi-card">
+                  <div className="kpi-top">
+                    <span className="kpi-label">Total income</span>
+                    <span className="kpi-icon kpi-icon-violet" aria-hidden="true">
+                      <Wallet size={15} />
+                    </span>
+                  </div>
+                  <div className="kpi-value">
+                    <span className="kpi-currency">AED</span>
+                    <strong>{income.abs}</strong>
+                  </div>
+                  <div className="kpi-foot">Confirmed sales & deliveries</div>
+                </article>
+
+                <article className="panel kpi-card">
+                  <div className="kpi-top">
+                    <span className="kpi-label">Cost of delivered stock</span>
+                    <span className="kpi-icon kpi-icon-slate" aria-hidden="true">
+                      <Package size={15} />
+                    </span>
+                  </div>
+                  <div className="kpi-value">
+                    <span className="kpi-currency">AED</span>
+                    <strong>{stockCost.abs}</strong>
+                  </div>
+                  <div className="kpi-foot">Cost of goods sent out</div>
+                </article>
+
+                <article className="panel kpi-card">
+                  <div className="kpi-top">
+                    <span className="kpi-label">Expenses</span>
+                    <span className="kpi-icon kpi-icon-amber" aria-hidden="true">
+                      <Receipt size={15} />
+                    </span>
+                  </div>
+                  <div className="kpi-value">
+                    <span className="kpi-currency">AED</span>
+                    <strong>{expenses.abs}</strong>
+                  </div>
+                  <div className="kpi-foot">Includes salaries recorded</div>
+                </article>
+
+                <article
+                  className={
+                    "panel kpi-card " +
+                    (profitNum < 0 ? "kpi-card-loss" : "kpi-card-profit")
+                  }
+                >
+                  <div className="kpi-top">
+                    <span className="kpi-label">Profit / loss</span>
+                    <span
+                      className={
+                        "kpi-icon " +
+                        (profitNum < 0 ? "kpi-icon-loss" : "kpi-icon-profit")
+                      }
+                      aria-hidden="true"
+                    >
+                      {profitNum < 0 ? (
+                        <TrendingDown size={15} />
+                      ) : (
+                        <TrendingUp size={15} />
+                      )}
+                    </span>
+                  </div>
+                  <div
+                    className={
+                      "kpi-value " +
+                      (profitNum < 0 ? "kpi-value-loss" : "kpi-value-profit")
+                    }
+                  >
+                    <span className="kpi-currency">
+                      {profit.negative ? "-AED" : "AED"}
+                    </span>
+                    <strong>{profit.abs}</strong>
+                  </div>
+                  <div className="kpi-foot">
+                    <span
+                      className={
+                        "kpi-pill " +
+                        (profitNum < 0 ? "kpi-pill-loss" : "kpi-pill-profit")
+                      }
+                    >
+                      {profitNum < 0
+                        ? "Net loss"
+                        : profitNum > 0
+                          ? "Net profit"
+                          : "Break-even"}
+                    </span>
+                  </div>
+                </article>
+              </div>
+            );
+          })()}
+
+          {(can("operations.view") || summary.salary_paid !== null) && (
+            <div className="overview-split">
+              {can("operations.view") && (
+                <section className="panel overview-group">
+                  <header className="overview-group-head">
+                    <div className="overview-group-title">
+                      <span className="kpi-icon kpi-icon-violet" aria-hidden="true">
+                        <Package size={15} />
+                      </span>
+                      <div>
+                        <h2>Warehouse stock</h2>
+                        <p>Current inventory and outbound movement</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="overview-group-link"
+                      onClick={() => navigate("simple-stock")}
+                    >
+                      View stock <ArrowUpRight size={14} />
+                    </button>
+                  </header>
+                  <div className="overview-stat-pair">
+                    <div className="overview-stat">
+                      <span>Stock available</span>
+                      <strong>
+                        {summary.stock.length
+                          ? summary.stock
+                              .map(
+                                (s: Row) =>
+                                  `${number(s.available)} ${unit(s.unit, s.available)}`,
+                              )
+                              .join(" · ")
+                          : "0"}
+                      </strong>
+                    </div>
+                    <div className="overview-stat">
+                      <span>Stock delivered</span>
+                      <strong>
+                        {summary.stock.length
+                          ? summary.stock
+                              .map(
+                                (s: Row) =>
+                                  `${number(s.delivered)} ${unit(s.unit, s.delivered)}`,
+                              )
+                              .join(" · ")
+                          : "0"}
+                      </strong>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {summary.salary_paid !== null && (() => {
+                const paid = formatAed(summary.salary_paid);
+                const due = formatAed(summary.salary_due);
+                const hasDue = Number(summary.salary_due ?? 0) > 0;
+                return (
+                  <section className="panel overview-group">
+                    <header className="overview-group-head">
+                      <div className="overview-group-title">
+                        <span className="kpi-icon kpi-icon-slate" aria-hidden="true">
+                          <Users size={15} />
+                        </span>
+                        <div>
+                          <h2>Salaries & payroll</h2>
+                          <p>Paid to date and remaining balance</p>
+                        </div>
+                      </div>
+                      <div className="overview-group-right">
+                        <span
+                          className={
+                            "kpi-pill " +
+                            (hasDue ? "kpi-pill-warn" : "kpi-pill-profit")
+                          }
+                        >
+                          {hasDue ? "Balance due" : "All settled"}
+                        </span>
+                        <button
+                          type="button"
+                          className="overview-group-link"
+                          onClick={() => navigate("simple-salaries")}
+                        >
+                          View salaries <ArrowUpRight size={14} />
+                        </button>
+                      </div>
+                    </header>
+                    <div className="overview-stat-pair">
+                      <div className="overview-stat">
+                        <span>Salaries paid</span>
+                        <div className="kpi-value kpi-value-compact">
+                          <span className="kpi-currency">AED</span>
+                          <strong>{paid.abs}</strong>
+                        </div>
+                      </div>
+                      <div className="overview-stat">
+                        <span>Salaries still due</span>
+                        <div className="kpi-value kpi-value-compact">
+                          <span className="kpi-currency">AED</span>
+                          <strong>{due.abs}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
             </div>
-            <span className="scope-pill">Warehouse overview</span>
-          </div>
-          <div className="section-heading">
-            <h2>Quick actions</h2>
-            <span>Keep your day moving</span>
-          </div>
-          <div className="simple-actions">
-            {shortcuts
-              .filter((s) => can(s.permission))
-              .map((s) => (
-                <button key={s.kind} onClick={() => action(s.kind)}>
-                  <s.icon size={22} />
-                  <span>{s.label}</span>
-                  <ArrowUpRight size={16} />
-                </button>
-              ))}
-          </div>
-          <div className="section-heading">
-            <h2>At a glance</h2>
-            <span>Financial period · AED</span>
-          </div>
-          <div className="simple-metrics">
-            {can("operations.view") && (
-              <>
-                <article className="panel">
-                  <Package size={21} />
-                  <span>Stock available</span>
-                  <strong>
-                    {summary.stock.length
-                      ? summary.stock
-                          .map(
-                            (s: Row) =>
-                              `${number(s.available)} ${unit(s.unit)}`,
-                          )
-                          .join(" · ")
-                      : "0"}
-                  </strong>
-                </article>
-                <article className="panel">
-                  <Truck size={21} />
-                  <span>Stock delivered</span>
-                  <strong>
-                    {summary.stock.length
-                      ? summary.stock
-                          .map(
-                            (s: Row) =>
-                              `${number(s.delivered)} ${unit(s.unit)}`,
-                          )
-                          .join(" · ")
-                      : "0"}
-                  </strong>
-                </article>
-              </>
-            )}
-            {summary.finance && (
-              <>
-                <article className="panel">
-                  <Wallet size={21} />
-                  <span>Total income</span>
-                  <strong>AED {money(summary.finance.income)}</strong>
-                </article>
-                <article className="panel">
-                  <Receipt size={21} />
-                  <span>Expenses</span>
-                  <strong>AED {money(summary.finance.expenses)}</strong>
-                  <small>Includes salaries recorded</small>
-                </article>
-                <article className="panel">
-                  <Package size={21} />
-                  <span>Cost of delivered stock</span>
-                  <strong>AED {money(summary.finance.stock_cost)}</strong>
-                </article>
-                <article className="panel">
-                  <Wallet size={21} />
-                  <span>Profit / loss</span>
-                  <strong>AED {money(summary.finance.profit)}</strong>
-                </article>
-              </>
-            )}
-            {summary.salary_paid !== null && (
-              <>
-                <article className="panel">
-                  <Users size={21} />
-                  <span>Salaries paid</span>
-                  <strong>AED {money(summary.salary_paid)}</strong>
-                </article>
-                <article className="panel">
-                  <Users size={21} />
-                  <span>Salaries still due</span>
-                  <strong>AED {money(summary.salary_due)}</strong>
-                </article>
-              </>
-            )}
-          </div>
-          <p className="muted">
-            Financial totals follow the selected period and warehouse. Stock and
-            salary balances are current. Stock purchases become a cost of
-            delivered stock when sent out; paying a recorded salary does not
-            charge it twice.
-          </p>
+          )}
+
           {can("operations.view") && (
             <section className="panel recent-deliveries">
               <header>
@@ -920,7 +1059,16 @@ export function SimpleWorkspace({
               )}
             </>
           )}
-        </>
+          <div className="overview-footnote">
+            <Info size={14} aria-hidden="true" />
+            <span>
+              Financial totals follow the selected period and warehouse. Stock
+              and salary balances are current. Stock purchases become a cost of
+              delivered stock when sent out; paying a recorded salary does not
+              charge it twice.
+            </span>
+          </div>
+        </div>
       ) : resource === "accounting" ? (
         <>
           <div className="workspace-banner">

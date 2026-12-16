@@ -382,7 +382,7 @@ export function Modal({
       >
         <header>
           <div>
-            <span className="eyebrow">HIDES ERP</span>
+            <span className="eyebrow">Warehouse Management</span>
             <h2>{title}</h2>
           </div>
           <button

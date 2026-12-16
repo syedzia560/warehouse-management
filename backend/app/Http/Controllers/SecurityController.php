@@ -23,7 +23,7 @@ class SecurityController extends Controller
         $secret = Totp::secret();
         $r->session()->put('mfa_enrollment', ['secret' => $secret, 'expires' => now()->addMinutes(10)->timestamp]);
 
-        return response()->json(['secret' => $secret, 'uri' => 'otpauth://totp/'.rawurlencode('HIDES ERP:'.$r->user()->email).'?secret='.$secret.'&issuer=HIDES%20ERP&algorithm=SHA1&digits=6&period=30']);
+        return response()->json(['secret' => $secret, 'uri' => 'otpauth://totp/'.rawurlencode('Warehouse Management:'.$r->user()->email).'?secret='.$secret.'&issuer=Warehouse%20Management&algorithm=SHA1&digits=6&period=30']);
     }
 
     public function confirm(Request $r)
