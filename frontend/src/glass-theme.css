@@ -1,0 +1,68 @@
+/* Shared warm sand theme for every application page. */
+:root {
+  --glass-navy: #e9ddcd;
+  --glass-indigo: #d6bfa5;
+  --glass-glow-blue: rgba(184, 140, 94, 0.16);
+  --glass-glow-violet: rgba(213, 184, 147, 0.18);
+  --glass-glow-teal: rgba(244, 229, 207, 0.25);
+  --glass-scene:
+    radial-gradient(ellipse 65vw 62vh at 12% 8%, var(--glass-glow-blue), transparent 76%),
+    radial-gradient(ellipse 58vw 70vh at 94% 38%, var(--glass-glow-violet), transparent 78%),
+    radial-gradient(ellipse 58vw 45vh at 52% 100%, var(--glass-glow-teal), transparent 80%),
+    linear-gradient(140deg, var(--glass-navy), var(--glass-indigo));
+  --glass-surface: rgba(255, 250, 242, 0.46);
+  --glass-surface-hover: rgba(255, 253, 248, 0.65);
+  --glass-solid: #faf4eb;
+  --glass-dense: rgba(255, 250, 243, 0.98);
+  --glass-header: #eadac7;
+  --glass-sidebar: rgba(246, 235, 219, 0.94);
+  --glass-topbar: rgba(250, 242, 230, 0.94);
+  --glass-input: #fffcf7;
+  --glass-input-hover: #f3e8d9;
+  --glass-row-hover: rgba(165, 116, 69, 0.09);
+  --glass-overlay: rgba(51, 37, 24, 0.45);
+  --glass-edge: rgba(107, 76, 44, 0.24);
+  --glass-edge-top: rgba(255, 255, 255, 0.85);
+  --glass-edge-soft: rgba(107, 76, 44, 0.16);
+  --glass-focus: #79502d;
+  --glass-text: #35271e;
+  --glass-muted: #6d5847;
+  --glass-accent: #79502d;
+  --glass-accent-surface: rgba(168, 119, 71, 0.12);
+  --glass-accent-border: rgba(136, 91, 48, 0.42);
+  --glass-active: linear-gradient(110deg, #e6c8a5, #efdbc1);
+  --glass-primary: linear-gradient(115deg, #d9b58e, #e9cdaa);
+  --glass-primary-hover: linear-gradient(115deg, #cfa779, #dfbd93);
+  --glass-icon-blue: linear-gradient(135deg, #dfbf98, #eed8bd);
+  --glass-icon-teal: linear-gradient(135deg, #deeadb, #cbdcc4);
+  --glass-icon-amber: linear-gradient(135deg, #f7e5bc, #ead3a3);
+  --glass-icon-red: linear-gradient(135deg, #f5dcd3, #e8c1b5);
+  --glass-success: #235b3c;
+  --glass-success-bg: #e5f1e5;
+  --glass-success-border: #8aaf90;
+  --glass-warning: #73500e;
+  --glass-warning-bg: #fff0c9;
+  --glass-warning-border: #bf9c53;
+  --glass-danger: #982f32;
+  --glass-danger-bg: #fbe5df;
+  --glass-danger-border: #c78b82;
+  --glass-destructive: linear-gradient(115deg, #f7d9d2, #edbeb6);
+  --glass-neutral-bg: #eae0d2;
+  --glass-transparent: transparent;
+  --glass-blur: 18px;
+  --glass-saturation: 135%;
+  --glass-card-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 65%);
+  --glass-radius: 20px;
+  --glass-radius-control: 12px;
+  --glass-radius-pill: 999px;
+  --glass-shadow: 0 8px 26px rgba(83, 55, 29, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --glass-shadow-raised: 0 14px 32px rgba(83, 55, 29, 0.14);
+  --glass-icon-shadow: 0 3px 12px rgba(137, 92, 46, 0.12);
+  --glass-focus-shadow: 0 0 0 3px rgba(137, 92, 46, 0.18);
+  --glass-transition: 250ms ease;
+}
+
+[data-theme="dark"] {
+  --glass-navy: #d7c2a9;
+  --glass-indigo: #bea181;
+}

@@ -1,0 +1,623 @@
+/* Application-wide glass theme, extended from the approved dashboard.
+   CSS only: every page, existing control and dialog retains its markup and logic.
+   The root selector also covers authentication and onboarding screens. */
+body:has(#root) {
+  color-scheme: light;
+  --bg: var(--glass-navy); --panel: var(--glass-solid); --soft: var(--glass-input); --soft-hover: var(--glass-input-hover);
+  --ink: var(--glass-text); --muted: var(--glass-muted); --border: var(--glass-edge); --border-strong: var(--glass-edge-top);
+  --accent: var(--glass-accent); --accent-hover: var(--glass-focus); --accent-soft: var(--glass-accent-surface); --accent-border: var(--glass-accent-border); --accent-ink: var(--glass-accent);
+  --success-bg: var(--glass-success-bg); --success-border: var(--glass-success-border); --success-ink: var(--glass-success);
+  --warning-bg: var(--glass-warning-bg); --warning-border: var(--glass-warning-border); --warning-ink: var(--glass-warning);
+  --danger-bg: var(--glass-danger-bg); --danger-border: var(--glass-danger-border); --danger-ink: var(--glass-danger);
+  --shadow-sm: var(--glass-shadow); --shadow-md: var(--glass-shadow); --shadow-lg: var(--glass-shadow-raised);
+  background: var(--glass-scene); background-attachment: fixed; min-height: 100dvh; color: var(--glass-text);
+}
+
+body:has(#root) .app,
+body:has(#root) .main {
+  background: var(--glass-transparent);
+}
+
+body:has(#root) .sidebar {
+  background: var(--glass-sidebar); border-right-color: var(--glass-edge); box-shadow: var(--glass-shadow);
+}
+
+body:has(#root) .topbar {
+  background: var(--glass-topbar); border-bottom-color: var(--glass-edge);
+}
+
+body:has(#root) .sidebar,
+body:has(#root) .topbar,
+body:has(#root) .panel,
+body:has(#root) .stat,
+body:has(#root) .welcome,
+body:has(#root) .modal,
+body:has(#root) .toast,
+body:has(#root) .mobile-bottom-nav {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+body:has(#root) .panel,
+body:has(#root) .stat,
+body:has(#root) .welcome {
+  background: var(--glass-surface); border: 1px solid var(--glass-edge); border-top-color: var(--glass-edge-top); border-radius: var(--glass-radius); box-shadow: var(--glass-shadow); transition: transform var(--glass-transition), box-shadow var(--glass-transition), border-color var(--glass-transition);
+}
+
+body:has(#root) .brand-mark {
+  background: var(--glass-primary); border: 1px solid var(--glass-edge-top); box-shadow: var(--glass-icon-shadow); border-radius: var(--glass-radius-control); color: var(--glass-text);
+}
+
+body:has(#root) .workspace-chip,
+body:has(#root) .mode-switch {
+  background: var(--glass-surface); border-color: var(--glass-edge); border-radius: var(--glass-radius-control);
+}
+
+body:has(#root) .mode-switch button.active {
+  background: var(--glass-active); color: var(--glass-text); box-shadow: var(--glass-shadow);
+}
+
+body:has(#root) .nav-group button:not(.nav-group-toggle) {
+  border: 1px solid var(--glass-transparent); border-radius: var(--glass-radius-control); min-height: 44px; transition: background var(--glass-transition), color var(--glass-transition), border-color var(--glass-transition);
+}
+
+body:has(#root) .nav-group button:not(.nav-group-toggle):hover {
+  background: var(--glass-surface); color: var(--glass-text); border-color: var(--glass-edge-soft);
+}
+
+body:has(#root) .nav-group button.active:not(.nav-group-toggle) {
+  background: var(--glass-active); color: var(--glass-text); border-color: var(--glass-accent-border); box-shadow: var(--glass-icon-shadow);
+}
+
+body:has(#root) .nav-group button.active > svg,
+body:has(#root) .nav-group button > svg,
+body:has(#root) .workspace-icon {
+  color: var(--glass-accent);
+}
+
+body:has(#root) .active-dot,
+body:has(#root) .live-dot {
+  background: var(--glass-success); box-shadow: var(--glass-icon-shadow);
+}
+
+body:has(#root) .avatar,
+body:has(#root) .activity-icon,
+body:has(#root) .empty-icon,
+body:has(#root) .workspace-icon {
+  background: var(--glass-accent-surface); color: var(--glass-accent); border-color: var(--glass-edge);
+}
+
+body:has(#root) .profile,
+body:has(#root) .sidebar-bottom {
+  border-color: var(--glass-edge-soft);
+}
+
+body:has(#root) .content {
+  padding: 32px clamp(18px, 3vw, 44px) 40px;
+}
+
+body:has(#root) .page-heading {
+  margin-bottom: 26px; align-items: flex-start; gap: 18px;
+}
+
+body:has(#root) h1 {
+  font-size: clamp(26px, 2.4vw, 36px); letter-spacing: -0.035em; color: var(--glass-text);
+}
+
+body:has(#root) .eyebrow {
+  color: var(--glass-accent); letter-spacing: 0.14em; font-size: 10px;
+}
+
+body:has(#root) .overview-scope-chip,
+body:has(#root) .date-chip,
+body:has(#root) .connection {
+  background: var(--glass-accent-surface); border-color: var(--glass-edge); color: var(--glass-text); border-radius: var(--glass-radius-pill);
+}
+
+body:has(#root) .overview-layout {
+  gap: 22px;
+}
+
+body:has(#root) .overview-actions {
+  gap: 12px;
+}
+
+body:has(#root) .overview-action-btn,
+body:has(#root) .button,
+body:has(#root) .quick-bar .button {
+  min-height: 44px; height: auto; padding: 11px 18px; border-radius: var(--glass-radius-control); border: 1px solid var(--glass-edge-top); background: var(--glass-primary); color: var(--glass-text); box-shadow: var(--glass-icon-shadow); transition: transform var(--glass-transition), box-shadow var(--glass-transition), background var(--glass-transition);
+}
+
+body:has(#root) .overview-action-btn:not(.overview-action-primary),
+body:has(#root) .button.secondary {
+  background: var(--glass-surface); color: var(--glass-text); box-shadow: none; border-color: var(--glass-edge);
+}
+
+body:has(#root) .overview-action-btn:hover,
+body:has(#root) .button:hover:not(:disabled) {
+  background: var(--glass-primary-hover); color: var(--glass-text); box-shadow: var(--glass-icon-shadow);
+}
+
+body:has(#root) .overview-action-btn:not(.overview-action-primary):hover,
+body:has(#root) .button.secondary:hover:not(:disabled) {
+  background: var(--glass-surface-hover); color: var(--glass-text);
+}
+
+body:has(#root) .overview-action-icon {
+  background: var(--glass-icon-blue); color: var(--glass-text); border-radius: var(--glass-radius-pill); box-shadow: var(--glass-icon-shadow); width: 30px; height: 30px;
+}
+
+body:has(#root) .overview-kpis {
+  gap: 18px;
+}
+
+body:has(#root) .kpi-card {
+  padding: 26px; gap: 24px; min-width: 0; min-height: 194px;
+}
+
+body:has(#root) .kpi-top {
+  gap: 10px; align-items: center;
+}
+
+body:has(#root) .kpi-label,
+body:has(#root) .kpi-foot,
+body:has(#root) .kpi-currency {
+  color: var(--glass-muted);
+}
+
+body:has(#root) .kpi-icon,
+body:has(#root) .stat > div > svg {
+  width: 44px; height: 44px; border-radius: var(--glass-radius-pill); background: var(--glass-icon-blue); color: var(--glass-text); box-shadow: var(--glass-icon-shadow); flex-shrink: 0;
+}
+
+body:has(#root) .stat > div > svg {
+  padding: 11px;
+}
+
+body:has(#root) .kpi-icon-slate,
+body:has(#root) .kpi-icon-accent {
+  background: var(--glass-icon-blue); color: var(--glass-text);
+}
+
+body:has(#root) .kpi-icon-profit {
+  background: var(--glass-icon-teal); color: var(--glass-success);
+}
+
+body:has(#root) .kpi-icon-amber {
+  background: var(--glass-icon-amber); color: var(--glass-warning);
+}
+
+body:has(#root) .kpi-icon-loss {
+  background: var(--glass-icon-red); color: var(--glass-danger);
+}
+
+body:has(#root) .kpi-value strong,
+body:has(#root) .stat h2 {
+  font-size: clamp(26px, 2.5vw, 38px); font-weight: 750; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--glass-text);
+}
+
+body:has(#root) .kpi-value-compact strong,
+body:has(#root) .overview-stat > strong {
+  font-size: clamp(22px, 2vw, 30px); color: var(--glass-text); overflow-wrap: anywhere;
+}
+
+body:has(#root) .kpi-value-loss strong,
+body:has(#root) .kpi-value-loss .kpi-currency {
+  color: var(--glass-danger);
+}
+
+body:has(#root) .kpi-value-profit strong {
+  color: var(--glass-success);
+}
+
+body:has(#root) .kpi-card-loss {
+  border-color: var(--glass-danger-border); border-top-color: var(--glass-danger);
+}
+
+body:has(#root) .kpi-card-profit {
+  border-color: var(--glass-success-border); border-top-color: var(--glass-success);
+}
+
+body:has(#root) .overview-group {
+  padding: 24px 26px; gap: 22px;
+}
+
+body:has(#root) .overview-group-head,
+body:has(#root) .overview-group-right {
+  flex-wrap: wrap;
+}
+
+body:has(#root) .overview-stat-pair {
+  padding-top: 22px;
+}
+
+body:has(#root) .skin-card {
+  padding: 24px;
+}
+
+body:has(#root) .overview-group-title h2,
+body:has(#root) .section-heading h2 {
+  font-size: 16px; color: var(--glass-text);
+}
+
+body:has(#root) .overview-layout .recent-deliveries {
+  border-radius: var(--glass-radius); overflow: clip;
+}
+
+body:has(#root) .panel > header {
+  padding: 22px 26px; background: var(--glass-transparent); border-color: var(--glass-edge-soft);
+}
+
+body:has(#root) .overview-group > header {
+  padding: 0;
+}
+
+body:has(#root) .table-scroll {
+  max-width: 100%; overflow: auto; max-height: 480px; scrollbar-color: var(--glass-accent-border) var(--glass-dense); scrollbar-width: thin; background: var(--glass-dense);
+}
+
+body:has(#root) table {
+  background: var(--glass-dense); color: var(--glass-text);
+}
+
+body:has(#root) thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--glass-header); color: var(--glass-muted); padding: 16px 24px; border-color: var(--glass-edge-soft); font-size: 12px; font-weight: 600;
+}
+
+body:has(#root) tbody td {
+  padding: 18px 24px; border-color: var(--glass-edge-soft); font-size: 13px; background: var(--glass-transparent);
+}
+
+body:has(#root) tbody tr:hover {
+  background: var(--glass-row-hover);
+}
+
+body:has(#root) .row-detail,
+body:has(#root) td small {
+  color: var(--glass-muted);
+}
+
+body:has(#root) .status-badge,
+body:has(#root) .kpi-pill,
+body:has(#root) .status {
+  border: 1px solid var(--glass-edge); border-radius: var(--glass-radius-pill); padding: 5px 10px; font-weight: 600; font-size: 11px;
+}
+
+body:has(#root) .status-badge.complete,
+body:has(#root) .status,
+body:has(#root) .kpi-pill-profit {
+  color: var(--glass-success); background: var(--glass-success-bg); border-color: var(--glass-success-border);
+}
+
+body:has(#root) .status-badge.pending,
+body:has(#root) .status.warning,
+body:has(#root) .kpi-pill-warn {
+  color: var(--glass-warning); background: var(--glass-warning-bg); border-color: var(--glass-warning-border);
+}
+
+body:has(#root) .status-badge.danger,
+body:has(#root) .status.danger,
+body:has(#root) .kpi-pill-loss {
+  color: var(--glass-danger); background: var(--glass-danger-bg); border-color: var(--glass-danger-border);
+}
+
+body:has(#root) .status-badge.neutral,
+body:has(#root) .status.neutral {
+  color: var(--glass-muted); background: var(--glass-neutral-bg); border-color: var(--glass-edge);
+}
+
+body:has(#root) .overview-footnote,
+body:has(#root) .alert-pill,
+body:has(#root) .foundation-note,
+body:has(#root) .inline-info {
+  background: var(--glass-surface); border-color: var(--glass-edge); border-radius: var(--glass-radius-control); color: var(--glass-muted);
+}
+
+body:has(#root) .empty-records,
+body:has(#root) .empty {
+  color: var(--glass-muted); padding: 34px 24px;
+}
+
+body:has(#root) .empty-records strong {
+  color: var(--glass-text);
+}
+
+body:has(#root) .overlay {
+  background: var(--glass-overlay); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+
+body:has(#root) .modal {
+  background: var(--glass-dense); border: 1px solid var(--glass-edge); border-top-color: var(--glass-edge-top); border-radius: var(--glass-radius); box-shadow: var(--glass-shadow-raised);
+}
+
+body:has(#root) .modal > header,
+body:has(#root) .modal footer,
+body:has(#root) .modal-body {
+  border-color: var(--glass-edge); padding: 24px;
+}
+
+body:has(#root) input,
+body:has(#root) select,
+body:has(#root) textarea,
+body:has(#root) .combobox-required {
+  color-scheme: light; background: var(--glass-input); color: var(--glass-text); border-color: var(--glass-edge); border-radius: var(--glass-radius-control); min-height: 44px;
+}
+
+body:has(#root) input::placeholder,
+body:has(#root) textarea::placeholder {
+  color: var(--glass-muted); opacity: 1;
+}
+
+body:has(#root) input:focus,
+body:has(#root) select:focus,
+body:has(#root) textarea:focus {
+  border-color: var(--glass-focus); box-shadow: var(--glass-focus-shadow);
+}
+
+body:has(#root) .combobox-menu,
+body:has(#root) option,
+body:has(#root) .popover,
+body:has(#root) .search-results {
+  background: var(--glass-solid); color: var(--glass-text); border-color: var(--glass-edge-top);
+}
+
+body:has(#root) .combobox-option {
+  background: var(--glass-transparent); color: var(--glass-text); min-height: 42px;
+}
+
+body:has(#root) .combobox-option.active,
+body:has(#root) .combobox-option:hover,
+body:has(#root) .combobox-option.selected {
+  background: var(--glass-input-hover); color: var(--glass-text);
+}
+
+body:has(#root) .combobox-control input {
+  background: var(--glass-input);
+}
+
+body:has(#root) .toast {
+  background: var(--glass-dense); color: var(--glass-text); border: 1px solid var(--glass-success-border); border-radius: var(--glass-radius-control); box-shadow: var(--glass-shadow-raised);
+}
+
+body:has(#root) .error,
+body:has(#root) .danger-alert {
+  background: var(--glass-danger-bg); color: var(--glass-danger); border-color: var(--glass-danger-border);
+}
+
+body:has(#root) .button.danger,
+body:has(#root) .danger-button,
+body:has(#root) .button.destructive {
+  background: var(--glass-destructive); border-color: var(--glass-danger-border); color: var(--glass-text);
+}
+
+body:has(#root) :focus-visible {
+  outline: 2px solid var(--glass-focus); outline-offset: 3px;
+}
+
+body:has(#root) .mobile-bottom-nav {
+  background: var(--glass-sidebar); border-color: var(--glass-edge);
+}
+
+body:has(#root) .mobile-bottom-nav button.active {
+  color: var(--glass-focus);
+}
+
+body:has(#root) .activity > div,
+body:has(#root) .queue-row {
+  border-color: var(--glass-edge-soft);
+}
+
+body:has(#root) .chart,
+body:has(#root) .sparkline {
+  color: var(--glass-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body:has(#root) .kpi-card:hover, body:has(#root) .stat:hover, body:has(#root) .overview-group:hover, body:has(#root) .skin-card:hover {
+    transform: translateY(-4px); border-top-color: var(--glass-focus); box-shadow: var(--glass-shadow-raised);
+  }
+}
+@media (max-width: 1120px) {
+  body:has(#root) .overview-kpis, body:has(#root) .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body:has(#root) .overview-split { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  body:has(#root) .content { padding: 24px 16px 96px; }
+  body:has(#root) .topbar { padding-inline: 14px; flex-wrap: wrap; min-height: 64px; height: auto; gap: 8px; padding-block: 10px; }
+  body:has(#root) .top-actions { flex-wrap: wrap; gap: 8px; }
+  body:has(#root) .sidebar { background: var(--glass-dense); }
+  body:has(#root) .page-heading { flex-wrap: wrap; }
+  body:has(#root) .overview-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body:has(#root) .overview-action-btn { width: 100%; min-height: 54px; padding: 10px; white-space: normal; text-align: left; }
+  body:has(#root) .overview-action-btn span { min-width: 0; }
+  body:has(#root) .kpi-card { padding: 20px; min-height: 178px; gap: 20px; }
+  body:has(#root) .overview-group, body:has(#root) .skin-card { padding: 22px; }
+  body:has(#root) .kpi-icon { width: 36px; height: 36px; }
+  body:has(#root) .panel > header { padding: 20px; flex-wrap: wrap; gap: 12px; }
+  body:has(#root) .overview-group > header { padding: 0; }
+  body:has(#root) .kpi-top { flex-wrap: wrap; }
+  body:has(#root) .modal > header, body:has(#root) .modal-body, body:has(#root) .modal footer { padding: 18px; }
+  body:has(#root) .overview-footnote { align-items: flex-start; }
+}
+@media (max-width: 380px) {
+  body:has(#root) .overview-kpis, body:has(#root) .stats { grid-template-columns: 1fr; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body:has(#root) .panel, body:has(#root) .stat, body:has(#root) .welcome, body:has(#root) .sidebar, body:has(#root) .topbar, body:has(#root) .modal, body:has(#root) .toast, body:has(#root) .mobile-bottom-nav { background: var(--glass-solid); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(#root) *, body:has(#root) *::before, body:has(#root) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  body:has(#root) .kpi-card:hover, body:has(#root) .stat:hover, body:has(#root) .overview-group:hover, body:has(#root) .skin-card:hover, body:has(#root) .overview-action-btn:hover, body:has(#root) .button:hover { transform: none; }
+}
+
+/* Keep long KPI labels and their icons aligned on narrow screens. */
+@media (max-width: 760px) {
+  body:has(#root) .kpi-top {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    min-height: 56px;
+  }
+  body:has(#root) .kpi-label {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Stock, receiving, orders and shipment pages. */
+body:has(#root) :is(.skin-card, .simple-metrics article, .expense-chip, .summary-section, .accounting-card, .settings-panel, .role-cards article, .import-preview) {
+  background: var(--glass-surface);
+  border: 1px solid var(--glass-edge);
+  border-top-color: var(--glass-edge-top);
+  border-radius: var(--glass-radius);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  transition: transform var(--glass-transition), box-shadow var(--glass-transition), border-color var(--glass-transition);
+}
+body:has(#root) :is(.skin-card, .summary-section, .accounting-card) { padding: 24px; }
+body:has(#root) .skin-card strong { font-size: clamp(23px, 2.1vw, 30px); color: var(--glass-text); }
+body:has(#root) .skin-card header small { color: var(--glass-success); background: var(--glass-success-bg); border-color: var(--glass-success-border); }
+body:has(#root) .records-panel { overflow: clip; }
+body:has(#root) :is(.records-tabs, .table-toolbar) { background: var(--glass-dense); border-color: var(--glass-edge-soft); }
+body:has(#root) .records-tabs { gap: 20px; }
+body:has(#root) .records-tabs button { color: var(--glass-muted); min-height: 48px; padding: 13px 4px; }
+body:has(#root) .records-tabs button.selected { color: var(--glass-text); border-bottom-color: var(--glass-accent); }
+body:has(#root) .records-tabs button span { background: var(--glass-accent-surface); color: var(--glass-accent); border: 1px solid var(--glass-edge); }
+body:has(#root) :is(.search, .utility-bar, .daily-filters, .filter-select, .simple-search) { background: var(--glass-dense); border-color: var(--glass-edge); color: var(--glass-text); border-radius: var(--glass-radius-control); }
+body:has(#root) :is(.utility-bar, .daily-filters) { padding: 16px 20px; gap: 14px; }
+body:has(#root) .search input { min-width: 0; }
+body:has(#root) .row-actions { gap: 8px; }
+body:has(#root) .row-actions .button { padding: 8px 12px; font-size: 12px; }
+body:has(#root) :is(.pagination, .bulk-bar, .quick-issue-bar) { background: var(--glass-dense); border-color: var(--glass-edge); color: var(--glass-text); }
+body:has(#root) :is(.period-presets button, .skin-category-chips button, .settings-tabs button, .expense-chip) { color: var(--glass-text); border-color: var(--glass-edge); background: var(--glass-surface); }
+body:has(#root) :is(.period-presets button.selected, .skin-category-chips button.selected, .settings-tabs button.selected, .simple-actions button.shortcut-primary) { background: var(--glass-primary); color: var(--glass-text); border-color: var(--glass-accent-border); box-shadow: var(--glass-icon-shadow); }
+body:has(#root) :is(.period-presets button:hover, .skin-category-chips button:hover, .settings-tabs button:hover, .expense-chip:hover, .expense-chip.active) { background: var(--glass-input-hover); color: var(--glass-text); border-color: var(--glass-accent-border); }
+body:has(#root) :is(.records-tabs, .table-toolbar, .pagination, .bulk-bar) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Expenses, salaries, financial reports and account management. */
+body:has(#root) .simple-metrics article { padding: 24px; min-height: 145px; }
+body:has(#root) .simple-metrics article strong { color: var(--glass-text); font-weight: 750; font-size: clamp(24px, 2.4vw, 34px); letter-spacing: -0.035em; overflow-wrap: anywhere; }
+body:has(#root) .simple-metrics article > svg { background: var(--glass-icon-blue); color: var(--glass-text); padding: 10px; width: 38px; height: 38px; border-radius: var(--glass-radius-pill); box-shadow: var(--glass-icon-shadow); top: 18px; right: 18px; }
+body:has(#root) .simple-metrics article > span { padding-right: 32px; color: var(--glass-muted); }
+body:has(#root) .simple-metrics article.kpi-negative { border-color: var(--glass-danger-border); }
+body:has(#root) .simple-metrics article.kpi-negative strong { color: var(--glass-danger); }
+body:has(#root) .simple-metrics article.kpi-positive { border-color: var(--glass-success-border); }
+body:has(#root) .simple-metrics article.kpi-positive strong { color: var(--glass-success); }
+body:has(#root) :is(.expense-chip strong, .accounting-card h2, .summary-section h2, .report-grid h2, .settings-panel h2, .settings-panel h3) { color: var(--glass-text); }
+body:has(#root) :is(.expense-chip span, .accounting-card p, .open-label, .record-count) { color: var(--glass-muted); }
+body:has(#root) :is(.accounting-icon, .banner-icon) { background: var(--glass-icon-blue); color: var(--glass-text); border-radius: var(--glass-radius-pill); border-color: var(--glass-edge-top); box-shadow: var(--glass-icon-shadow); }
+body:has(#root) .accounting-card > svg { color: var(--glass-accent); }
+body:has(#root) .accounting-card .open-label { color: var(--glass-accent); }
+body:has(#root) .expense-bar-track { background: var(--glass-input); border: 1px solid var(--glass-edge-soft); }
+body:has(#root) .expense-bar-fill { background: var(--glass-primary); }
+body:has(#root) :is(.chart text, .chart-label) { fill: var(--glass-muted); color: var(--glass-muted); }
+body:has(#root) :is(.chart-grid line, .chart-axis line) { stroke: var(--glass-edge); }
+body:has(#root) :is(.detail-table, .journal-lines, .doc-row, .role-cards article, .reconciliation-panel, .settings-panel, .report-filters) { border-color: var(--glass-edge); }
+body:has(#root) :is(.detail-table th, .detail-table td) { color: var(--glass-text); }
+
+/* Administration, documents, imports, security and every existing dialog. */
+body:has(#root) :is(.simple-actions > button, .workspace-banner, .simple-older-tools, .quick-add-card, .doc-checklist, .inline-partner) { background: var(--glass-surface); color: var(--glass-text); border: 1px solid var(--glass-edge); border-radius: var(--glass-radius-control); }
+body:has(#root) .simple-actions > button:hover { background: var(--glass-surface-hover); color: var(--glass-text); border-color: var(--glass-accent-border); }
+body:has(#root) .simple-actions > button > svg:first-child { background: var(--glass-icon-blue); color: var(--glass-text); border-radius: var(--glass-radius-pill); box-shadow: var(--glass-icon-shadow); }
+body:has(#root) :is(.recovery-codes code, .secret-key, .type-tag, .tag, .notification-list article, .scope-pill, .currency-list > *) { background: var(--glass-input); color: var(--glass-text); border-color: var(--glass-edge); }
+body:has(#root) :is(.notification-count, .login-logo) { background: var(--glass-primary); color: var(--glass-text); box-shadow: var(--glass-icon-shadow); }
+body:has(#root) .combobox-menu { box-shadow: var(--glass-shadow-raised); border-radius: var(--glass-radius-control); }
+body:has(#root) :is(input[type="checkbox"], input[type="radio"]) { min-height: initial; accent-color: var(--glass-accent); }
+body:has(#root) :is(.danger-text, .field b, .field .req::after) { color: var(--glass-danger); }
+body:has(#root) :is(.button.danger, .danger-button, .danger-action, .button.destructive, .text-button.danger) { background: var(--glass-destructive); color: var(--glass-text); border-color: var(--glass-danger-border); }
+body:has(#root) .success-message { background: var(--glass-success-bg); color: var(--glass-success); border-color: var(--glass-success-border); }
+
+/* Sign-in, password recovery, MFA and first-run setup: visual treatment only. */
+body:has(#root) :is(.login, .onboarding) { background: var(--glass-transparent); }
+body:has(#root) :is(.login-card, .onboarding-card) { background: var(--glass-surface); border: 1px solid var(--glass-edge); border-top-color: var(--glass-edge-top); border-radius: var(--glass-radius); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); }
+body:has(#root) .login-card { padding: 36px; }
+body:has(#root) .login-header h1 { font-size: 28px; }
+body:has(#root) .login-form input:focus { background: var(--glass-input-hover); box-shadow: var(--glass-focus-shadow); }
+body:has(#root) :is(.login-form .button, .login-form .button:hover) { background: var(--glass-primary); color: var(--glass-text); box-shadow: var(--glass-icon-shadow); }
+body:has(#root) :is(.login-link, .login-back, .login-footer, .login-input-icon, .login-eye) { color: var(--glass-muted); }
+body:has(#root) :is(.login-link:hover, .login-back:hover, .login-eye:hover) { color: var(--glass-text); }
+body:has(#root) .steps > span { color: var(--glass-muted); }
+body:has(#root) .steps .current { color: var(--glass-text); }
+
+@media (hover: hover) and (pointer: fine) {
+  body:has(#root) :is(.skin-card, .simple-metrics article, .accounting-card):hover { transform: translateY(-4px); box-shadow: var(--glass-shadow-raised); border-top-color: var(--glass-focus); }
+}
+@media (max-width: 760px) {
+  body:has(#root) :is(.heading-actions, .table-toolbar, .report-filters, .pagination, .bulk-bar-actions) { flex-wrap: wrap; gap: 10px; }
+  body:has(#root) .daily-filters { padding: 14px; }
+  body:has(#root) .simple-metrics article { padding: 18px; }
+  body:has(#root) .simple-metrics article > svg { position: static; margin-bottom: 8px; }
+  body:has(#root) .simple-metrics article > span { padding-right: 0; }
+  body:has(#root) .form-grid { grid-template-columns: 1fr; }
+  body:has(#root) .login-card { padding: 28px 22px; }
+  body:has(#root) :is(.settings-panel, .summary-section, .accounting-card) { padding: 20px; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body:has(#root) :is(.skin-card, .simple-metrics article, .expense-chip, .summary-section, .accounting-card, .settings-panel, .role-cards article, .login-card, .onboarding-card, .import-preview) { background: var(--glass-solid); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(#root) :is(.skin-card, .simple-metrics article, .accounting-card):hover { transform: none; }
+}
+
+/* Warm crystal surfaces and spacious Settings navigation cards. */
+body:has(#root) :is(.panel, .stat, .welcome, .skin-card, .simple-metrics article, .accounting-card, .summary-section, .settings-panel) {
+  background-image: var(--glass-card-sheen);
+}
+body:has(#root) .settings-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  margin-bottom: 28px;
+}
+body:has(#root) .settings-actions > button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 172px;
+  padding: 26px;
+  border-radius: var(--glass-radius);
+  border-top-color: var(--glass-edge-top);
+  background-image: var(--glass-card-sheen);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  box-shadow: var(--glass-shadow);
+  font-size: 17px;
+  transition: transform var(--glass-transition), background var(--glass-transition), box-shadow var(--glass-transition);
+}
+body:has(#root) .settings-actions > button > svg:first-child {
+  width: 24px;
+  height: 24px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-edge-top);
+}
+body:has(#root) .settings-actions > button::after {
+  content: "↗";
+  position: absolute;
+  right: 26px;
+  top: 28px;
+  font-size: 24px;
+  font-weight: 400;
+  color: var(--glass-accent);
+}
+body:has(#root) .simple-older-tools { padding: 24px 26px; border-radius: var(--glass-radius); }
+body:has(#root) .simple-older-tools summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
+body:has(#root) .simple-tool-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+@media (hover: hover) {
+  body:has(#root) .settings-actions > button:hover { transform: translateY(-4px); box-shadow: var(--glass-shadow-raised); }
+}
+@media (max-width: 1000px) {
+  body:has(#root) .settings-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+}
+@media (max-width: 520px) {
+  body:has(#root) .settings-actions > button { padding: 20px; min-height: 154px; font-size: 15px; gap: 20px; }
+  body:has(#root) .settings-actions > button::after { right: 17px; top: 20px; font-size: 20px; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body:has(#root) .settings-actions > button { background: var(--glass-solid); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(#root) .settings-actions > button { transition: none; }
+  body:has(#root) .settings-actions > button:hover { transform: none; }
+}
