@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -27,7 +26,7 @@ class AuthController extends Controller
             $user = null;
         }
 
-        return response()->json(['csrf_token' => csrf_token(), 'user' => $user, 'requires_mfa' => $r->session()->has('mfa_login')]);
+        return response()->json(['csrf_token' => csrf_token(), 'user' => $user, 'requires_mfa' => config('security.mfa_enabled') && $r->session()->has('mfa_login')]);
     }
 
     public function login(Request $r)
@@ -42,7 +41,7 @@ class AuthController extends Controller
         Auth::logout();
         $r->session()->invalidate();
         $r->session()->regenerateToken();
-        if ($user->mfa_confirmed_at) {
+        if (config('security.mfa_enabled') && $user->mfa_confirmed_at) {
             $r->session()->put('mfa_login', ['id' => $user->id, 'version' => $user->auth_version, 'expires' => now()->addMinutes(5)->timestamp]);
 
             return $this->session($r);
@@ -91,7 +90,7 @@ class AuthController extends Controller
 
     public function reset(Request $r)
     {
-        $d = $r->validate(['email' => 'required|email|max:255', 'token' => 'required|string|max:255', 'password' => ['required', 'confirmed', 'max:72', new PasswordBytes, PasswordRule::min(12)->mixedCase()->numbers()]]);
+        $d = $r->validate(['email' => 'required|email|max:255', 'token' => 'required|string|max:255', 'password' => ['required', 'confirmed', 'string', 'min:6', 'max:72', new PasswordBytes]]);
         $status = DB::transaction(function () use ($d) {
             User::where('email', $d['email'])->where('active', true)->lockForUpdate()->first();
 
@@ -111,7 +110,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['token' => 'This password reset link is invalid or expired. Request another link.']);
         }
 
-        return response()->json(['message' => 'Password updated. Sign in with your new password and existing second factor.']);
+        return response()->json(['message' => 'Password updated. Sign in with your new password.']);
     }
 
     public function logout(Request $r)

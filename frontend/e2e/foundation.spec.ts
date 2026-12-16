@@ -1,18 +1,5 @@
 import { test, expect } from "playwright/test";
-import { createHmac } from "node:crypto";
-function code() {
-  const counter = BigInt(Math.floor(Date.now() / 30000));
-  const bytes = Buffer.alloc(8);
-  bytes.writeBigUInt64BE(counter);
-  const hash = createHmac("sha1", "12345678901234567890")
-    .update(bytes)
-    .digest();
-  const offset = hash[19] & 15;
-  return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(
-    6,
-    "0",
-  );
-}
+
 test("owner records stock, delivery, expenses and salary through the simple workspace", async ({
   page,
 }) => {
@@ -22,11 +9,6 @@ test("owner records stock, delivery, expenses and salary through the simple work
     .fill("owner@browser.test");
   await page.getByLabel("Password", { exact: true }).fill("BrowserTest123456!");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Verify your identity" }),
-  ).toBeVisible();
-  await page.getByLabel("Verification or recovery code").fill(code());
-  await page.getByRole("button", { name: "Verify & sign in" }).click();
   await page.getByLabel("Company name").fill("Browser test company");
   await page
     .getByLabel("Company address")

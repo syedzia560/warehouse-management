@@ -30,7 +30,7 @@ class DeploymentCheck extends Command
         if ($this->option('production')) {
             $add('Environment', app()->environment('production') && ! config('app.debug'), 'Production mode, debug disabled.');
             $add('HTTPS', str_starts_with((string) config('app.url'), 'https://') && config('session.secure'), 'HTTPS APP_URL and secure cookies required.');
-            $add('MFA', config('security.require_privileged_mfa'), 'Privileged MFA enabled.');
+            $add('MFA', config('security.mfa_enabled') ? (bool) config('security.require_privileged_mfa') : true, config('security.mfa_enabled') ? 'Privileged MFA enabled.' : 'Two-factor authentication disabled by configuration.');
             $add('Sessions', config('session.driver') === 'database' && config('session.encrypt'), 'Database sessions encrypted.');
             $add('SMTP', config('mail.default') === 'smtp' && (bool) config('mail.mailers.smtp.host') && filter_var(config('mail.from.address'), FILTER_VALIDATE_EMAIL), 'Configuration only; verify actual reset delivery separately.');
             $add('Backup client', (bool) (new ExecutableFinder)->find('pg_dump'), 'pg_dump available on PATH.');

@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "playwright/test";
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 type Fixture = Record<string, any>;
@@ -17,26 +16,11 @@ function fixture(): Fixture {
     ),
   );
 }
-function totp() {
-  const bytes = Buffer.alloc(8);
-  bytes.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const hash = createHmac("sha1", "12345678901234567890")
-    .update(bytes)
-    .digest();
-  return String(
-    (hash.readUInt32BE(hash[19] & 15) & 0x7fffffff) % 1000000,
-  ).padStart(6, "0");
-}
 async function login(page: Page, f: Fixture, actor = "owner") {
   await page.goto("/");
   await page.getByLabel("Email address", { exact: true }).fill(f[actor]);
   await page.getByLabel("Password", { exact: true }).fill(f.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Verify your identity" }),
-  ).toBeVisible();
-  await page.getByLabel("Verification or recovery code").fill(totp());
-  await page.getByRole("button", { name: "Verify & sign in" }).click();
   await expect(
     page.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();

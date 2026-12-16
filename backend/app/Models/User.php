@@ -29,7 +29,7 @@ class User extends Authenticatable
 
     public function requiresMfa(): bool
     {
-        return config('security.require_privileged_mfa') && ($this->canDo('finance.post') || $this->canDo('users.manage') || $this->canDo('company.manage') || $this->canDo('roles.manage'));
+        return config('security.mfa_enabled') && config('security.require_privileged_mfa') && ($this->canDo('finance.post') || $this->canDo('users.manage') || $this->canDo('company.manage') || $this->canDo('roles.manage'));
     }
 
     public function permissionNames(): array

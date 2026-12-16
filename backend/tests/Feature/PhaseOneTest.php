@@ -60,7 +60,7 @@ class PhaseOneTest extends TestCase
 
     public function test_privileged_mfa_enrollment_blocks_business_until_confirmed_and_encrypts_secret(): void
     {
-        config(['security.require_privileged_mfa' => true]);
+        config(['security.mfa_enabled' => true, 'security.require_privileged_mfa' => true]);
         $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('mfa_setup_required', true)->assertJsonPath('company', null)->assertJsonPath('accounts', []);
         $this->getJson('/api/dashboard')->assertStatus(423);
         $this->getJson('/api/security/mfa')->assertOk()->assertJsonPath('required', true);
@@ -77,6 +77,7 @@ class PhaseOneTest extends TestCase
 
     public function test_mfa_login_does_not_authenticate_until_challenge_and_rejects_replayed_code(): void
     {
+        config(['security.mfa_enabled' => true]);
         $u = $this->newUser();
         $secret = $this->enableMfa($u);
         $code = Totp::code($secret, intdiv(now()->timestamp, 30));
@@ -94,6 +95,7 @@ class PhaseOneTest extends TestCase
 
     public function test_recovery_code_is_single_use_and_pending_challenge_expires(): void
     {
+        config(['security.mfa_enabled' => true]);
         $u = $this->newUser();
         $this->enableMfa($u);
         $u->mfa_recovery_hashes = [hash('sha256', 'single-use-recovery')];
@@ -256,6 +258,7 @@ class PhaseOneTest extends TestCase
 
     public function test_pending_mfa_login_is_invalid_after_account_revocation(): void
     {
+        config(['security.mfa_enabled' => true]);
         $u = $this->newUser();
         $secret = $this->enableMfa($u);
         $this->postJson('/api/logout');
@@ -296,5 +299,32 @@ class PhaseOneTest extends TestCase
         $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('mfa_setup_required', false)->assertJsonPath('company.name', 'Test company');
         $this->getJson('/api/dashboard')->assertOk();
         $this->getJson('/api/security/mfa')->assertOk()->assertJsonPath('enabled', false)->assertJsonPath('required', false);
+    }
+
+    public function test_mfa_is_disabled_by_default_even_if_user_has_existing_mfa(): void
+    {
+        config(['security.require_privileged_mfa' => true]);
+        $u = $this->newUser();
+        $this->enableMfa($u);
+        $this->postJson('/api/logout')->assertOk();
+        $this->login($u)->assertOk()->assertJsonPath('requires_mfa', false)->assertJsonPath('user.email', $u->email);
+        $this->getJson('/api/bootstrap')->assertOk()->assertJsonPath('mfa_setup_required', false);
+    }
+
+    public function test_simple_six_character_password_is_accepted_when_creating_user(): void
+    {
+        $this->postJson('/api/users', [
+            'name' => 'Simple user',
+            'email' => 'simpleuser@example.test',
+            'role_id' => $this->owner->role_id,
+            'password' => 'simple',
+        ])->assertCreated();
+
+        $this->postJson('/api/users', [
+            'name' => 'Too short user',
+            'email' => 'shortuser@example.test',
+            'role_id' => $this->owner->role_id,
+            'password' => 'short',
+        ])->assertUnprocessable();
     }
 }

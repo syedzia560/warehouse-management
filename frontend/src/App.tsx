@@ -532,14 +532,6 @@ export default function App() {
       </div>
     );
   if (!context) return <Login onLogin={load} />;
-  if (context.mfa_setup_required)
-    return (
-      <main className="onboarding">
-        <div className="onboarding-card">
-          <SecuritySettings required onReady={load} />
-        </div>
-      </main>
-    );
   if (!context.company) return <Onboarding done={load} />;
   const can = (permission: string) =>
     permission === "self" || context.permissions.includes(permission);
@@ -2031,7 +2023,7 @@ function RecordForm({
         label: "Initial password",
         type: "password",
         required: true,
-        hint: "12+ characters, uppercase, lowercase and numbers.",
+        hint: "At least 6 characters.",
       },
       {
         key: "role_id",

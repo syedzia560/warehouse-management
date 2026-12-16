@@ -9,7 +9,6 @@ use App\Services\Inbox;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 class AccessController extends Controller
@@ -74,13 +73,13 @@ class AccessController extends Controller
     public function storeUser(Request $r)
     {
         $company = $this->company($r);
-        $d = $r->validate(['name' => 'required|string|max:255', 'email' => 'required|email|max:255|unique:users', 'password' => ['required', 'max:72', new PasswordBytes, Password::min(12)->mixedCase()->numbers()], 'role_id' => ['required', 'integer', $this->roleRule($company)], ...$this->warehouseRules($company)]);
+        $d = $r->validate(['name' => 'required|string|max:255', 'email' => 'required|email|max:255|unique:users', 'password' => ['required', 'string', 'min:6', 'max:72', new PasswordBytes], 'role_id' => ['required', 'integer', $this->roleRule($company)], ...$this->warehouseRules($company)]);
         $this->enforceStrictWarehouseScope($d);
         $id = DB::transaction(function () use ($company, $d) {
             $u = User::create([...collect($d)->except(['all_warehouses', 'warehouse_ids'])->all(), 'company_id' => $company, 'active' => true]);
             $this->assignWarehouses($u, $d);
             Audit::record('created', 'users', $u->id);
-            Inbox::send($u->id, $company, 'Welcome to your workspace', 'Your administrator created this account. Set up two-factor authentication under Security.', 'account-created');
+            Inbox::send($u->id, $company, 'Welcome to your workspace', 'Your administrator created this account.', 'account-created');
 
             return $u->id;
         });

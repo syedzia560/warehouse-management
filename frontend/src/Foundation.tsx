@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Search,
   Bell,
-  Check,
   Plus,
-  ShieldCheck,
   LockKeyhole,
   LoaderCircle,
   ChevronLeft,
@@ -31,28 +29,11 @@ function Title({ title, detail }: { title: string; detail: string }) {
     </div>
   );
 }
-export function SecuritySettings({
-  required = false,
-  onReady,
-}: {
-  required?: boolean;
-  onReady?: () => void;
-}) {
-  const [state, setState] = useState<Row | null>(null);
+export function SecuritySettings() {
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [setup, setSetup] = useState<Row | null>(null);
-  const [codes, setCodes] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = () =>
-    api("/security/mfa")
-      .then(setState)
-      .catch((e) => setError(e.message));
-  useEffect(() => {
-    load();
-  }, []);
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -68,208 +49,44 @@ export function SecuritySettings({
   return (
     <>
       <Title
-        title={required ? "Protect your owner account" : "Account security"}
-        detail={
-          required
-            ? "Enable two-factor authentication before opening your workspace."
-            : "Manage two-factor protection, recovery codes, and active sessions."
-        }
+        title="Account security"
+        detail="Manage your active sessions across devices."
       />
-      {!state ? (
-        <p>Loading security settings…</p>
-      ) : (
-        <section className="panel settings-panel">
-          <div className="security-heading">
-            <ShieldCheck />
-            <div>
-              <h2>Two-factor authentication</h2>
-              <p>
-                {state.enabled
-                  ? "Enabled · " +
-                    state.recovery_codes_remaining +
-                    " recovery codes remaining."
-                  : "Not enabled. An authenticator adds protection beyond your password."}
-              </p>
-            </div>
-            <span className={"status " + (state.enabled ? "" : "warning")}>
-              {state.enabled
-                ? "Enabled"
-                : state.required
-                  ? "Required"
-                  : "Recommended"}
-            </span>
-          </div>
-          {codes.length > 0 ? (
-            <div>
-              <h3>Save your recovery codes</h3>
-              <p className="muted">
-                These codes appear once. Store them securely outside this
-                application. Each code can be used only once.
-              </p>
-              <div className="recovery-codes">
-                {codes.map((c) => (
-                  <code key={c}>{c}</code>
-                ))}
-              </div>
-              <Button
-                onClick={() => {
-                  setCodes([]);
-                  setSetup(null);
-                  setPassword("");
-                  setCode("");
-                  load();
-                  onReady?.();
-                }}
-              >
-                I have saved my recovery codes <Check size={16} />
-              </Button>
-            </div>
-          ) : !state.enabled ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(async () => {
-                  if (!setup) {
-                    setSetup(
-                      await api("/security/mfa/enroll", "POST", { password }),
-                    );
-                    setPassword("");
-                  } else {
-                    const r = await api("/security/mfa/confirm", "POST", {
-                      code,
-                    });
-                    setCodes(r.recovery_codes);
-                    setCode("");
-                  }
-                });
-              }}
-            >
-              {!setup ? (
-                <FieldInput
-                  field={{
-                    key: "password",
-                    label: "Current password",
-                    type: "password",
-                    required: true,
-                  }}
-                  value={password}
-                  onChange={setPassword}
-                />
-              ) : (
-                <>
-                  <p>
-                    Add a time-based account in your authenticator using this
-                    setup key:
-                  </p>
-                  <code className="secret-key">{setup.secret}</code>
-                  <p className="muted">
-                    Account: Warehouse Management. Six digits, 30-second interval, SHA-1.
-                    This setup expires after 10 minutes.
-                  </p>
-                  <FieldInput
-                    field={{
-                      key: "code",
-                      label: "Authenticator code",
-                      required: true,
-                    }}
-                    value={code}
-                    onChange={setCode}
-                  />
-                </>
-              )}
-              <Button type="submit" disabled={busy}>
-                {busy
-                  ? "Verifying…"
-                  : setup
-                    ? "Confirm two-factor setup"
-                    : "Start two-factor setup"}
-              </Button>
-            </form>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(async () => {
-                  const r = await api("/security/mfa/recovery", "POST", {
-                    password,
-                    code,
-                  });
-                  setCodes(r.recovery_codes);
-                  setPassword("");
-                  setCode("");
-                });
-              }}
-            >
-              <h3>Replace recovery codes</h3>
-              <p className="muted">
-                This invalidates all previous recovery codes. Verify with your
-                password and an unused authenticator or recovery code.
-              </p>
-              <div className="form-grid">
-                <FieldInput
-                  field={{
-                    key: "password",
-                    label: "Current password",
-                    type: "password",
-                    required: true,
-                  }}
-                  value={password}
-                  onChange={setPassword}
-                />
-                <FieldInput
-                  field={{
-                    key: "code",
-                    label: "Verification / recovery code",
-                    required: true,
-                  }}
-                  value={code}
-                  onChange={setCode}
-                />
-              </div>
-              <Button secondary type="submit" disabled={busy}>
-                Generate new recovery codes
-              </Button>
-            </form>
-          )}
-          <ErrorBox message={error} />
-          {message && (
-            <p role="status" className="success-message">
-              {message}
-            </p>
-          )}
-        </section>
-      )}
-      {!required && (
-        <section className="panel settings-panel">
-          <h2>Other sessions</h2>
-          <p>Sign out your other devices while keeping this session open.</p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(async () => {
-                await api("/security/sessions/revoke", "POST", { password });
-                setPassword("");
-                setMessage("All other sessions have been revoked.");
-              });
+      <section className="panel settings-panel">
+        <h2>Other sessions</h2>
+        <p>Sign out your other devices while keeping this session open.</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await api("/security/sessions/revoke", "POST", { password });
+              setPassword("");
+              setMessage("All other sessions have been revoked.");
+            });
+          }}
+        >
+          <FieldInput
+            field={{
+              key: "password",
+              label: "Current password",
+              type: "password",
+              required: true,
             }}
-          >
-            <FieldInput
-              field={{
-                key: "password",
-                label: "Current password",
-                type: "password",
-                required: true,
-              }}
-              value={password}
-              onChange={setPassword}
-            />
-            <Button secondary type="submit" disabled={busy}>
-              <LockKeyhole size={16} />
-              Revoke other sessions
-            </Button>
-          </form>
-        </section>
-      )}
+            value={password}
+            onChange={setPassword}
+          />
+          <Button secondary type="submit" disabled={busy}>
+            <LockKeyhole size={16} />
+            Revoke other sessions
+          </Button>
+        </form>
+        <ErrorBox message={error} />
+        {message && (
+          <p role="status" className="success-message">
+            {message}
+          </p>
+        )}
+      </section>
     </>
   );
 }
@@ -508,7 +325,7 @@ export function UserAdmin({
                           label: "Initial password",
                           type: "password",
                           required: true,
-                          hint: "12+ characters, mixed case and numbers.",
+                          hint: "At least 6 characters.",
                         },
                       ]),
                 ].map((f) => (
