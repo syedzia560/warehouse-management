@@ -586,7 +586,7 @@ trait DailyAccounts
     {
         abort_unless(in_array($format, ['pdf', 'xlsx']), 404);
         $this->dates($r);
-        $permission = $resource === 'stock' ? 'operations.view' : ($resource === 'salary' ? 'hr.view' : 'finance.view');
+        $permission = in_array($resource, ['stock', 'supplies']) ? 'operations.view' : ($resource === 'salary' ? 'hr.view' : 'finance.view');
         $this->ops($r, $permission);
         if ($format === 'xlsx' && $resource !== 'salary') {
             abort_unless($r->user()->canDo('finance.export'), 403);
@@ -598,6 +598,12 @@ trait DailyAccounts
             $rows[] = ['Item', 'Warehouse', 'Unit', 'Received', 'Delivered', 'Available', ...($r->user()->canDo('finance.view') ? ['Value AED'] : [])];
             foreach ($this->stock($r)->getData(true)['data'] as $x) {
                 $rows[] = [$x['name'], $x['warehouse'], $x['unit'], $x['received'], $x['delivered'], $x['available'], ...($r->user()->canDo('finance.view') ? [$x['value_aed']] : [])];
+            }
+        } elseif ($resource === 'supplies') {
+            $title = 'Warehouse supplies inventory';
+            $rows[] = ['Supply', 'Category', 'Warehouse', 'Unit', 'Received', 'Used', 'Available', ...($r->user()->canDo('finance.view') ? ['Value AED'] : [])];
+            foreach ($this->supplies($r)->getData(true)['data'] as $x) {
+                $rows[] = [$x['name'], ucfirst($x['kind']), $x['warehouse'], $x['unit'], $x['received'], $x['used'], $x['available'], ...($r->user()->canDo('finance.view') ? [$x['value_aed']] : [])];
             }
         } elseif ($resource === 'invoice') {
             $ops = new Operations($r->user());

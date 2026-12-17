@@ -40,6 +40,7 @@ import {
   X,
   Check,
   Package,
+  Boxes,
   Scale,
   CircleDollarSign,
   Wallet,
@@ -428,6 +429,7 @@ export default function App() {
       const mapped = (
         {
           "simple-stock": "ops-batches",
+          "simple-supplies": "ops-material-lots",
           "simple-deliveries": "ops-containers",
           "simple-expenses": "expenses",
           "simple-salaries": "ops-employees",
@@ -541,6 +543,7 @@ export default function App() {
       items: [
         ["dashboard", "Overview", LayoutDashboard, "dashboard.view"],
         ["simple-stock", "Stock", Package, "operations.view"],
+        ["simple-supplies", "Supplies", Boxes, "operations.view"],
         ["simple-deliveries", "Deliveries & sales", Truck, "operations.view"],
         ["simple-expenses", "Expenses", Receipt, "finance.view"],
         ["simple-salaries", "Salaries", Users, "hr.view"],

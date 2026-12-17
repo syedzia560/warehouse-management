@@ -29,6 +29,7 @@ import type { Context, Field } from "./types";
 export const simpleTitles: Record<string, string> = {
   dashboard: "Overview",
   "simple-stock": "Stock",
+  "simple-supplies": "Supplies",
   "simple-deliveries": "Deliveries & sales",
   "simple-expenses": "Expenses",
   "simple-salaries": "Salaries",
@@ -42,6 +43,20 @@ export const simpleTitles: Record<string, string> = {
   "simple-settings": "Settings",
 };
 const SKIN_CATEGORIES = ["Goat", "Cow", "Sheep", "Camel"] as const;
+const SUPPLY_CATEGORIES: { value: string; label: string }[] = [
+  { value: "salt", label: "Salt" },
+  { value: "chemical", label: "Chemicals" },
+  { value: "packing", label: "Packing & bags" },
+  { value: "supply", label: "Other supplies" },
+];
+const SUPPLY_PRESETS: { name: string; kind: string; unit: string }[] = [
+  { name: "Salt", kind: "salt", unit: "kg" },
+  { name: "Preservative chemical", kind: "chemical", unit: "litre" },
+  { name: "Packing bags", kind: "packing", unit: "bag" },
+  { name: "Gloves & tools", kind: "supply", unit: "piece" },
+];
+const supplyKindLabel = (kind: string) =>
+  SUPPLY_CATEGORIES.find((c) => c.value === kind)?.label ?? "Supplies";
 const EXPENSE_TYPES = [
   "Warehouse",
   "Vehicle",
@@ -164,7 +179,8 @@ export function SimpleWorkspace({
     [to, setTo] = useState(""),
     [preset, setPreset] = useState("all"),
     [expenseCategory, setExpenseCategory] = useState("all"),
-    [skinFilter, setSkinFilter] = useState("all");
+    [skinFilter, setSkinFilter] = useState("all"),
+    [supplyFilter, setSupplyFilter] = useState("all");
   const [dailyAction, setDailyAction] = useState<{
     kind: string;
     row: Row;
@@ -198,6 +214,7 @@ export function SimpleWorkspace({
     setStatus("all");
     setExpenseCategory("all");
     setSkinFilter("all");
+    setSupplyFilter("all");
     setLoading(true);
     const endpoint =
       page === "dashboard" || page === "simple-reports"
@@ -284,8 +301,14 @@ export function SimpleWorkspace({
       icon: Truck,
     },
     {
-      label: "Add supplies",
+      label: "Add stock",
       kind: "stock",
+      permission: "operations.manage",
+      icon: Package,
+    },
+    {
+      label: "Add supplies",
+      kind: "supply",
       permission: "operations.manage",
       icon: Package,
     },
@@ -314,8 +337,11 @@ export function SimpleWorkspace({
         skinFilter === "all" ||
         String(row.name ?? "").trim().toLowerCase() ===
           skinFilter.toLowerCase()) &&
+      (resource !== "supplies" ||
+        supplyFilter === "all" ||
+        row.kind === supplyFilter) &&
       (status === "all" ||
-        (resource === "stock"
+        (resource === "stock" || resource === "supplies"
           ? status === "available"
             ? Number(row.available) > 0
             : Number(row.available) <= 0
@@ -375,7 +401,9 @@ export function SimpleWorkspace({
                 ? "Compare skin purchase vs. export prices, profit by category, and combined period expenses."
                 : resource === "stock"
                   ? "Track goat, cow, sheep, and camel stock received and available."
-                  : resource === "deliveries"
+                  : resource === "supplies"
+                    ? "Track salt, chemicals, packing bags, and consumables used to treat and process skins."
+                    : resource === "deliveries"
                     ? "Record outgoing shipments, export prices, and customer payments."
                     : resource === "expenses"
                       ? "Track operational spending by cost type across periods."
@@ -402,12 +430,17 @@ export function SimpleWorkspace({
                 <Truck size={16} /> Daily pickup
               </Button>
               <Button secondary onClick={() => action("stock")}>
-                <Plus size={16} /> Add supplies
+                <Plus size={16} /> Add stock
               </Button>
               <Button secondary onClick={() => action("delivery")}>
                 Record delivery
               </Button>
             </>
+          )}
+          {resource === "supplies" && can("operations.manage") && (
+            <Button onClick={() => action("supply")}>
+              <Plus size={16} /> Add supply
+            </Button>
           )}
           {resource === "deliveries" && can("operations.manage") && (
             <Button onClick={() => action("delivery")}>
@@ -454,31 +487,38 @@ export function SimpleWorkspace({
           )}
         </div>
       </div>
-      {["stock", "deliveries", "expenses", "salaries"].includes(resource) &&
-        ((resource === "stock" &&
+      {["stock", "supplies", "deliveries", "expenses", "salaries"].includes(
+        resource,
+      ) &&
+        (((resource === "stock" || resource === "supplies") &&
           (can("finance.view") || can("operations.manage"))) ||
           (resource === "salaries" && can("hr.view")) ||
-          (["stock", "deliveries", "expenses"].includes(resource) &&
+          (["stock", "supplies", "deliveries", "expenses"].includes(resource) &&
             can("finance.export"))) && (
           <div className="utility-bar">
             <div>
-              {resource === "stock" && can("finance.view") && (
-                <>
-                  <Button
-                    secondary
-                    onClick={() => navigate("simple-purchases")}
-                  >
-                    Purchases
-                    {can("finance.reverse") && can("operations.manage") && " · Review or delete"}
-                  </Button>
-                  <Button
-                    secondary
-                    onClick={() => navigate("simple-supplier-balances")}
-                  >
-                    Supplier balances
-                  </Button>
-                </>
-              )}
+              {(resource === "stock" || resource === "supplies") &&
+                can("finance.view") && (
+                  <>
+                    <Button
+                      secondary
+                      onClick={() => navigate("simple-purchases")}
+                    >
+                      Purchases
+                      {can("finance.reverse") &&
+                        can("operations.manage") &&
+                        " · Review or delete"}
+                    </Button>
+                    {resource === "stock" && (
+                      <Button
+                        secondary
+                        onClick={() => navigate("simple-supplier-balances")}
+                      >
+                        Supplier balances
+                      </Button>
+                    )}
+                  </>
+                )}
               {resource === "salaries" && can("hr.view") && (
                 <Button secondary onClick={() => navigate("control-payroll")}>
                   Payroll & payslips
@@ -486,7 +526,9 @@ export function SimpleWorkspace({
               )}
             </div>
             <div>
-              {["stock", "deliveries", "expenses"].includes(resource) &&
+              {["stock", "supplies", "deliveries", "expenses"].includes(
+                resource,
+              ) &&
                 can("finance.export") && (
                   <>
                     <a
@@ -1443,6 +1485,63 @@ export function SimpleWorkspace({
                   ))}
               </div>
             )}
+          {resource === "supplies" &&
+            rows.length > 0 &&
+            (() => {
+              const totals: Record<string, number> = {};
+              const counts: Record<string, number> = {};
+              let grand = 0;
+              for (const r of rows) {
+                const k = String(r.kind || "supply");
+                counts[k] = (counts[k] ?? 0) + 1;
+                totals[k] = (totals[k] ?? 0) + Number(r.value_aed ?? 0);
+                grand += Number(r.value_aed ?? 0);
+              }
+              return (
+                <div className="expense-chips">
+                  {SUPPLY_CATEGORIES.filter((c) => (counts[c.value] ?? 0) > 0).map(
+                    (c) => (
+                      <button
+                        type="button"
+                        className={
+                          "expense-chip" +
+                          (supplyFilter === c.value ? " active" : "")
+                        }
+                        key={c.value}
+                        onClick={() =>
+                          setSupplyFilter((prev) =>
+                            prev === c.value ? "all" : c.value,
+                          )
+                        }
+                      >
+                        <span>
+                          {c.label} ({counts[c.value]})
+                        </span>
+                        <strong>
+                          {can("finance.view")
+                            ? `AED ${money(totals[c.value] ?? 0)}`
+                            : `${counts[c.value]} items`}
+                        </strong>
+                      </button>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    className={
+                      "expense-chip" + (supplyFilter === "all" ? " active" : "")
+                    }
+                    onClick={() => setSupplyFilter("all")}
+                  >
+                    <span>All supplies ({rows.length})</span>
+                    <strong>
+                      {can("finance.view")
+                        ? `AED ${money(grand)}`
+                        : `${rows.length} items`}
+                    </strong>
+                  </button>
+                </div>
+              );
+            })()}
           {resource === "expenses" &&
             (() => {
               const totals: Record<string, number> = {};
@@ -1510,7 +1609,7 @@ export function SimpleWorkspace({
                 All {resource === "stock" ? "stock" : resource}{" "}
                 <span>{rows.length}</span>
               </button>
-              {resource === "stock" && (
+              {(resource === "stock" || resource === "supplies") && (
                 <>
                   <button
                     className={status === "available" ? "selected" : ""}
@@ -1569,6 +1668,21 @@ export function SimpleWorkspace({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
+              {resource === "supplies" && (
+                <select
+                  className="filter-select"
+                  aria-label="Filter supply category"
+                  value={supplyFilter}
+                  onChange={(e) => setSupplyFilter(e.target.value)}
+                >
+                  <option value="all">All supply types</option>
+                  {SUPPLY_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              )}
               {resource === "expenses" && (
                 <select
                   className="filter-select"
@@ -1604,7 +1718,19 @@ export function SimpleWorkspace({
                             : []),
                           { label: "" },
                         ]
-                      : resource === "deliveries"
+                      : resource === "supplies"
+                        ? [
+                            { label: "Supply" },
+                            { label: "Warehouse" },
+                            { label: "Received", numeric: true },
+                            { label: "Used", numeric: true },
+                            { label: "Available", numeric: true },
+                            ...(can("finance.view")
+                              ? [{ label: "Value AED", numeric: true }]
+                              : []),
+                            { label: "" },
+                          ]
+                        : resource === "deliveries"
                         ? [
                             { label: "Date" },
                             { label: "Reference" },
@@ -1654,7 +1780,7 @@ export function SimpleWorkspace({
                 {filtered.map((r, index) => (
                   <tr
                     key={
-                      resource === "stock"
+                      resource === "stock" || resource === "supplies"
                         ? r.warehouse_id + ":" + r.key
                         : r.source
                           ? r.source + ":" + r.id
@@ -1716,6 +1842,51 @@ export function SimpleWorkspace({
                                   Deliver
                                 </Button>
                               )}
+                          </div>
+                        </td>
+                      </>
+                    ) : resource === "supplies" ? (
+                      <>
+                        <td>
+                          <strong>{r.name}</strong>
+                          <small className="row-detail">
+                            {supplyKindLabel(r.kind)}
+                          </small>
+                        </td>
+                        <td>{r.warehouse}</td>
+                        <td className="numeric">
+                          {number(r.received)} {unit(r.unit)}
+                        </td>
+                        <td className="numeric">
+                          {number(r.used)} {unit(r.unit)}
+                        </td>
+                        <td className="numeric">
+                          <strong>
+                            {number(r.available)} {unit(r.unit)}
+                          </strong>
+                        </td>
+                        {can("finance.view") && (
+                          <td className="numeric">{money(r.value_aed)}</td>
+                        )}
+                        <td>
+                          <div className="row-actions">
+                            {can("operations.manage") &&
+                              Number(r.available) > 0 && (
+                                <Button
+                                  secondary
+                                  onClick={() => openDaily("supply-usage", r)}
+                                >
+                                  Use supply
+                                </Button>
+                              )}
+                            {can("operations.manage") && (
+                              <Button
+                                secondary
+                                onClick={() => openDaily("stock-action", r)}
+                              >
+                                Manage
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </>
@@ -1955,13 +2126,17 @@ export function SimpleWorkspace({
                   </tr>
                 ))}
               </tbody>
-              {resource === "stock" &&
+              {(resource === "stock" || resource === "supplies") &&
                 can("finance.view") &&
                 filtered.length > 0 && (
                   <tfoot>
                     <tr>
                       <td colSpan={5}>
-                        <strong>Total stock value</strong>
+                        <strong>
+                          {resource === "supplies"
+                            ? "Total supplies value"
+                            : "Total stock value"}
+                        </strong>
                       </td>
                       <td className="numeric">
                         <strong>
@@ -2213,7 +2388,8 @@ function SimpleForm({
   const [form, setForm] = useState<Row>({
     date: today(),
     warehouse_id: row?.warehouse_id ?? warehouse ?? "",
-    unit: "piece",
+    unit: kind === "supply" ? "kg" : "piece",
+    supply_kind: "salt",
     total_cost: "0.00",
     sale_amount: "0.00",
     salary_amount: row?.rate ?? "0.00",
@@ -2307,7 +2483,11 @@ function SimpleForm({
                 ).toFixed(3)
               : "";
         }
-        if (kind === "stock" && Number(next.unit_price) > 0 && Number(value) > 0) {
+        if (
+          (kind === "stock" || kind === "supply") &&
+          Number(next.unit_price) > 0 &&
+          Number(value) > 0
+        ) {
           next.total_cost = (Number(next.unit_price) * Number(value)).toFixed(2);
         }
         if (
@@ -2330,7 +2510,7 @@ function SimpleForm({
           next.sale_amount = (Number(value) * Number(next.quantity)).toFixed(2);
         }
       }
-      if (name === "name" && kind === "stock") {
+      if (name === "name" && (kind === "stock" || kind === "supply")) {
         const mem = loadPriceMemory().buy[value.trim().toLowerCase()];
         if (mem && !next.unit_price) {
           next.unit_price = mem;
@@ -2377,11 +2557,22 @@ function SimpleForm({
     kind === "employee-edit"
       ? []
       : [...(context.is_super_admin ? [wh] : []), when];
-  if (kind === "stock")
+  if (kind === "stock" || kind === "supply")
     fields.push(
+      ...(kind === "supply"
+        ? [
+            field(
+              "supply_kind",
+              "Supply category",
+              "select",
+              true,
+              SUPPLY_CATEGORIES,
+            ),
+          ]
+        : []),
       field(
         "supplier_id",
-        "Supplier / slaughterhouse",
+        kind === "supply" ? "Supplier" : "Supplier / slaughterhouse",
         "select",
         form.purchase_status === "unpaid",
         partners.suppliers.map((x: Row) => ({ value: x.id, label: x.name })),
@@ -2403,19 +2594,21 @@ function SimpleForm({
       ...(form.purchase_status === "unpaid"
         ? [field("due_on", "Payment due date", "date")]
         : []),
-      field("name", "Item name"),
+      field("name", kind === "supply" ? "Supply name" : "Item name"),
       field("unit", "Unit", "select", true, [
-        { value: "piece", label: "Pieces" },
         { value: "kg", label: "Kilograms" },
         { value: "bag", label: "Bags" },
         { value: "litre", label: "Litres" },
+        { value: "piece", label: "Pieces" },
       ]),
       field("quantity", "Quantity received", "weight"),
       ...(can("finance.post")
         ? [
             field(
               "unit_price",
-              "Purchase price / piece (AED)",
+              kind === "supply"
+                ? "Purchase price / unit (AED)"
+                : "Purchase price / piece (AED)",
               "amount",
               false,
             ),
@@ -2573,15 +2766,22 @@ function SimpleForm({
         ((
           {
             stock: "stock",
+            supply: "supplies",
             delivery: "deliveries",
             expense: "expenses",
             salary: "salaries",
           } as Record<string, string>
         )[kind] ?? "");
-      if (kind === "stock") {
+      if (kind === "stock" || kind === "supply") {
         if (body.purchase_status === "unpaid") body.funding_account_id = null;
         if (!body.invoice_reference) body.invoice_reference = null;
         if (body.purchase_status !== "unpaid") delete body.due_on;
+        if (kind === "supply") {
+          body.kind = body.supply_kind || "supply";
+        } else {
+          body.kind = "skin";
+        }
+        delete body.supply_kind;
         body.total_cost = can("finance.post")
           ? String(body.total_cost)
           : "0.00";
@@ -2639,7 +2839,11 @@ function SimpleForm({
       if (kind === "payment")
         url = "/simple/deliveries/" + row!.id + "/payment";
       await api(url, method, body);
-      if (kind === "stock" && Number(body.quantity) > 0 && Number(body.total_cost) > 0) {
+      if (
+        (kind === "stock" || kind === "supply") &&
+        Number(body.quantity) > 0 &&
+        Number(body.total_cost) > 0
+      ) {
         savePriceMemory(
           "buy",
           String(body.name ?? ""),
@@ -2667,7 +2871,8 @@ function SimpleForm({
   };
   const title = (
     {
-      stock: "Add supplies / other stock",
+      stock: "Add skin stock",
+      supply: "Add warehouse supply",
       delivery: "Record delivery",
       expense: "Add expense",
       salary: "Pay salary",
@@ -2685,7 +2890,9 @@ function SimpleForm({
               (
                 {
                   stock:
-                    "Record non-skin warehouse supplies (e.g. salt, bags, chemicals) or single stock entries.",
+                    "Record single skin lot receipts into warehouse inventory.",
+                  supply:
+                    "Record salt, chemicals, packing bags, or consumables used to treat and process skins.",
                   delivery:
                     "Record outgoing skins for shipment/export and optional customer sale pricing.",
                   expense:
@@ -2700,6 +2907,44 @@ function SimpleForm({
               )[kind]
             }
           </p>
+          {kind === "supply" && (
+            <div
+              className="skin-category-chips"
+              role="group"
+              aria-label="Supply presets"
+            >
+              <span>Quick preset:</span>
+              {SUPPLY_PRESETS.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  className={
+                    String(form.name).trim().toLowerCase() ===
+                    preset.name.toLowerCase()
+                      ? "selected"
+                      : ""
+                  }
+                  onClick={() => {
+                    const mem =
+                      loadPriceMemory().buy[preset.name.toLowerCase()] ?? "";
+                    setForm((f) => ({
+                      ...f,
+                      name: preset.name,
+                      supply_kind: preset.kind,
+                      unit: preset.unit,
+                      unit_price: mem || f.unit_price,
+                      total_cost:
+                        mem && Number(f.quantity) > 0
+                          ? (Number(mem) * Number(f.quantity)).toFixed(2)
+                          : f.total_cost,
+                    }));
+                  }}
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          )}
           {kind === "stock" && (
             <div
               className="skin-category-chips"
@@ -2750,7 +2995,7 @@ function SimpleForm({
               />
             ))}
           </div>
-          {["stock", "delivery"].includes(kind) &&
+          {["stock", "supply", "delivery"].includes(kind) &&
             (can("masters.create") || can("masters.manage")) && (
               <div className="inline-partner">
                 {!partnerType ? (
@@ -2758,11 +3003,15 @@ function SimpleForm({
                     secondary
                     onClick={() =>
                       setPartnerType(
-                        kind === "stock" ? "suppliers" : "customers",
+                        kind === "stock" || kind === "supply"
+                          ? "suppliers"
+                          : "customers",
                       )
                     }
                   >
-                    {kind === "stock" ? "Add supplier" : "Add customer"}
+                    {kind === "stock" || kind === "supply"
+                      ? "Add supplier"
+                      : "Add customer"}
                   </Button>
                 ) : (
                   <>

@@ -509,4 +509,61 @@ class SimpleWorkspaceTest extends TestCase
 
         $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
     }
+
+    public function test_supplies_are_separated_from_skin_stock_and_support_treatment_usage(): void
+    {
+        $supId = $this->postJson('/api/simple/supplies', $this->payload([
+            'name' => 'Salt',
+            'kind' => 'salt',
+            'unit' => 'kg',
+            'quantity' => '50.000',
+            'unit_price' => '2.00',
+            'total_cost' => '100.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated()->json('id');
+
+        $this->getJson('/api/simple/supplies')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Salt')
+            ->assertJsonPath('data.0.kind', 'salt')
+            ->assertJsonPath('data.0.received', '50.000')
+            ->assertJsonPath('data.0.used', '0.000')
+            ->assertJsonPath('data.0.available', '50.000')
+            ->assertJsonPath('data.0.value_aed', '100.00');
+
+        // Excluded from skin stock & category profit breakdown
+        $this->getJson('/api/simple/stock')->assertOk()->assertJsonCount(0, 'data');
+        $summary = $this->getJson('/api/simple/summary')->assertOk()->json();
+        $this->assertNull(collect($summary['category_breakdown'])->firstWhere('name', 'Salt'));
+
+        // Cannot be sold/delivered via Deliveries
+        $supplyKey = $this->getJson('/api/simple/supplies')->json('data.0.key');
+        $this->postJson('/api/simple/deliveries', $this->payload([
+            'stock_key' => $supplyKey,
+            'quantity' => '5.000',
+            'destination' => 'Buyer',
+            'sale_amount' => '20.00',
+            'paid' => false,
+        ]))->assertUnprocessable();
+
+        // Consumed in warehouse skin treatment
+        $this->postJson('/api/simple/stock-actions', $this->payload([
+            'stock_key' => $supplyKey,
+            'kind' => 'usage',
+            'quantity' => '10.000',
+            'total_cost' => '0.00',
+            'reason' => 'Treating incoming cow skins',
+        ]))->assertCreated();
+
+        $this->getJson('/api/simple/supplies')
+            ->assertOk()
+            ->assertJsonPath('data.0.used', '10.000')
+            ->assertJsonPath('data.0.available', '40.000')
+            ->assertJsonPath('data.0.value_aed', '80.00');
+
+        $this->get('/api/simple/export/supplies/pdf')->assertOk();
+        $this->get('/api/simple/export/supplies/xlsx')->assertOk();
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
 }

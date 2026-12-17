@@ -17,7 +17,48 @@ class SimpleController extends Controller
 
     public const SKIN_CATEGORIES = ['Goat', 'Cow', 'Sheep', 'Camel'];
 
+    public const SUPPLY_KINDS = ['salt', 'chemical', 'packing', 'supply'];
+
     public const EXPENSE_CATEGORIES = ['Warehouse', 'Vehicle', 'Driver', 'Fuel / Petrol', 'Maintenance', 'Salt', 'Salaries', 'Electricity', 'Miscellaneous'];
+
+    private function isSupplyItem(?string $kind, ?string $name): bool
+    {
+        $k = mb_strtolower(trim((string) $kind));
+        if (in_array($k, self::SUPPLY_KINDS, true)) {
+            return true;
+        }
+        if ($k === 'skin') {
+            return false;
+        }
+        $n = mb_strtolower(trim((string) $name));
+        foreach (['salt', 'chemical', 'acid', 'lime', 'bag', 'sack', 'packing', 'packaging', 'pallet', 'twine', 'rope', 'glove', 'soap', 'detergent', 'preservative', 'supply', 'supplies'] as $kw) {
+            if (str_contains($n, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function normalizeSupplyKind(?string $kind, ?string $name): string
+    {
+        $k = mb_strtolower(trim((string) $kind));
+        if (in_array($k, self::SUPPLY_KINDS, true)) {
+            return $k;
+        }
+        $n = mb_strtolower(trim((string) $name));
+        if (str_contains($n, 'salt')) {
+            return 'salt';
+        }
+        if (str_contains($n, 'chemical') || str_contains($n, 'acid') || str_contains($n, 'lime') || str_contains($n, 'preservative')) {
+            return 'chemical';
+        }
+        if (str_contains($n, 'bag') || str_contains($n, 'sack') || str_contains($n, 'pack') || str_contains($n, 'pallet') || str_contains($n, 'twine') || str_contains($n, 'rope')) {
+            return 'packing';
+        }
+
+        return 'supply';
+    }
 
     private function canonicalSkin(?string $name): string
     {
@@ -89,11 +130,14 @@ class SimpleController extends Controller
         $ids = $this->warehouses($r);
         $company = $r->user()->company_id;
         $finance = $r->user()->canDo('finance.view');
-        $material = DB::table('material_lots as l')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('material_movements as m', 'm.lot_id', '=', 'l.id')->where('l.company_id', $company)->whereIn('l.warehouse_id', $ids)->selectRaw('i.id as item_id,i.name,i.unit,l.warehouse_id,w.name as warehouse,ROUND(COALESCE(SUM(m.quantity),0),3) as available,ROUND(COALESCE(SUM(m.value_aed),0),2) as value_aed,COALESCE(SUM(CASE WHEN m.reason=\'purchase_cancel\' OR (m.quantity>0 AND m.reason!=\'customer_return\') THEN m.quantity ELSE 0 END),0) as received')->groupBy('i.id', 'i.name', 'i.unit', 'l.warehouse_id', 'w.name')->get();
+        $material = DB::table('material_lots as l')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('material_movements as m', 'm.lot_id', '=', 'l.id')->where('l.company_id', $company)->whereIn('l.warehouse_id', $ids)->selectRaw('i.id as item_id,i.name,i.kind,i.unit,l.warehouse_id,w.name as warehouse,ROUND(COALESCE(SUM(m.quantity),0),3) as available,ROUND(COALESCE(SUM(m.value_aed),0),2) as value_aed,COALESCE(SUM(CASE WHEN m.reason=\'purchase_cancel\' OR (m.quantity>0 AND m.reason!=\'customer_return\') THEN m.quantity ELSE 0 END),0) as received')->groupBy('i.id', 'i.name', 'i.kind', 'i.unit', 'l.warehouse_id', 'w.name')->get();
         $delivered = DB::table('simple_delivery_lines as x')->join('simple_deliveries as d', 'd.id', '=', 'x.delivery_id')->join('material_lots as l', 'l.id', '=', 'x.lot_id')->where('d.company_id', $company)->whereIn('d.warehouse_id', $ids)->selectRaw('l.material_id,d.warehouse_id,SUM(x.quantity) as quantity')->groupBy('l.material_id', 'd.warehouse_id')->get()->keyBy(fn ($x) => $x->warehouse_id.':'.$x->material_id);
         $rows = [];
         foreach ($material as $m) {
-            $row = ['key' => 'material:'.$m->item_id, 'item_id' => $m->item_id, 'warehouse_id' => $m->warehouse_id, 'warehouse' => $m->warehouse, 'name' => $m->name, 'unit' => $m->unit, 'received' => bcadd((string) $m->received, '0', 3), 'available' => bcadd((string) $m->available, '0', 3), 'delivered' => bcadd((string) ($delivered->get($m->warehouse_id.':'.$m->item_id)?->quantity ?? 0), '0', 3)];
+            if ($this->isSupplyItem($m->kind, $m->name)) {
+                continue;
+            }
+            $row = ['key' => 'material:'.$m->item_id, 'item_id' => $m->item_id, 'kind' => 'skin', 'warehouse_id' => $m->warehouse_id, 'warehouse' => $m->warehouse, 'name' => $m->name, 'unit' => $m->unit, 'received' => bcadd((string) $m->received, '0', 3), 'available' => bcadd((string) $m->available, '0', 3), 'delivered' => bcadd((string) ($delivered->get($m->warehouse_id.':'.$m->item_id)?->quantity ?? 0), '0', 3)];
             if ($finance) {
                 $row['value_aed'] = Decimal::money((string) $m->value_aed);
             }$rows[] = $row;
@@ -125,6 +169,49 @@ class SimpleController extends Controller
             $row['delivered'] = bcsub($row['delivered'], (string) ($returned?->quantity ?? '0'), 3);
         }
         unset($row);
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function supplies(Request $r)
+    {
+        $this->ops($r, 'operations.view');
+        $ids = $this->warehouses($r);
+        $company = $r->user()->company_id;
+        $finance = $r->user()->canDo('finance.view');
+        $material = DB::table('material_lots as l')
+            ->join('material_items as i', 'i.id', '=', 'l.material_id')
+            ->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')
+            ->leftJoin('material_movements as m', 'm.lot_id', '=', 'l.id')
+            ->where('l.company_id', $company)
+            ->whereIn('l.warehouse_id', $ids)
+            ->selectRaw("i.id as item_id, i.name, i.kind, i.unit, l.warehouse_id, w.name as warehouse, ROUND(COALESCE(SUM(m.quantity),0),3) as available, ROUND(COALESCE(SUM(m.value_aed),0),2) as value_aed, COALESCE(SUM(CASE WHEN m.reason='purchase_cancel' OR (m.quantity>0 AND m.reason!='customer_return') THEN m.quantity ELSE 0 END),0) as received, COALESCE(SUM(CASE WHEN m.quantity<0 AND m.reason IN ('stock_usage','stock_loss','processing_issue','material_issue') THEN -m.quantity ELSE 0 END),0) as used")
+            ->groupBy('i.id', 'i.name', 'i.kind', 'i.unit', 'l.warehouse_id', 'w.name')
+            ->orderBy('i.name')
+            ->get();
+
+        $rows = [];
+        foreach ($material as $m) {
+            if (! $this->isSupplyItem($m->kind, $m->name)) {
+                continue;
+            }
+            $row = [
+                'key' => 'material:'.$m->item_id,
+                'item_id' => $m->item_id,
+                'warehouse_id' => $m->warehouse_id,
+                'warehouse' => $m->warehouse,
+                'name' => $m->name,
+                'kind' => $this->normalizeSupplyKind($m->kind, $m->name),
+                'unit' => $m->unit,
+                'received' => bcadd((string) $m->received, '0', 3),
+                'used' => bcadd((string) $m->used, '0', 3),
+                'available' => bcadd((string) $m->available, '0', 3),
+            ];
+            if ($finance) {
+                $row['value_aed'] = Decimal::money((string) $m->value_aed);
+            }
+            $rows[] = $row;
+        }
 
         return response()->json(['data' => $rows]);
     }
@@ -168,7 +255,7 @@ class SimpleController extends Controller
                     ->where('l.company_id', $company)
                     ->whereIn('l.warehouse_id', $ids)
                     ->when($cancelledPurchaseIds, fn ($q) => $q->where(fn ($sub) => $sub->whereNull('p.id')->orWhereNotIn('p.id', $cancelledPurchaseIds)))
-                    ->select('l.id as lot_id', 'l.date', 'l.supplier_id', 's.name as supplier', 'i.name as item_name', 'i.unit', 'p.invoice_reference', 'm.quantity', 'm.value_aed'),
+                    ->select('l.id as lot_id', 'l.date', 'l.supplier_id', 's.name as supplier', 'i.name as item_name', 'i.kind as item_kind', 'i.unit', 'p.invoice_reference', 'm.quantity', 'm.value_aed'),
                 $r,
                 'l.date'
             )->get();
@@ -207,6 +294,9 @@ class SimpleController extends Controller
             $facilities = [];
             $seenPickups = [];
             foreach ($purchaseRows as $pr) {
+                if ($this->isSupplyItem($pr->item_kind ?? null, $pr->item_name)) {
+                    continue;
+                }
                 $cat = $this->canonicalSkin($pr->item_name);
                 $ensureCat($cat, $pr->unit);
                 $qty = bcadd((string) $pr->quantity, '0', 3);
@@ -379,13 +469,13 @@ class SimpleController extends Controller
         return response()->json($result);
     }
 
-    private function createLotReceipt(Operations $ops, Request $r, int $warehouseId, string $date, ?int $supplierId, string $name, string $unit, string $quantity, string $totalCost, ?int $fundingId, ?string $invoiceRef, ?string $dueOn, ?int $invoiceId, string $suffix = '', ?string $pickupRef = null, ?string $unitPrice = null, ?string $lineNote = null, ?int $existingJournalId = null, bool $useSharedJournal = false): int
+    private function createLotReceipt(Operations $ops, Request $r, int $warehouseId, string $date, ?int $supplierId, string $name, string $unit, string $quantity, string $totalCost, ?int $fundingId, ?string $invoiceRef, ?string $dueOn, ?int $invoiceId, string $suffix = '', ?string $pickupRef = null, ?string $unitPrice = null, ?string $lineNote = null, ?int $existingJournalId = null, bool $useSharedJournal = false, string $kind = 'skin'): int
     {
         $name = $this->canonicalSkin($name);
         $item = DB::table('material_items')->where('company_id', $r->user()->company_id)->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first();
         $ops->fail($item && ($item->unit !== $unit || ! $item->active), 'unit', 'Use the existing item’s unit, or choose a different item name.');
         $ops->fail($unit === 'piece' && bccomp($quantity, bcadd($quantity, '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
-        $itemId = $item?->id ?? $ops->insert('material_items', ['name' => $name, 'unit' => $unit, 'kind' => 'other', 'reorder_level' => '0', 'active' => true]);
+        $itemId = $item?->id ?? $ops->insert('material_items', ['name' => $name, 'unit' => $unit, 'kind' => $kind, 'reorder_level' => '0', 'active' => true]);
         $j = $useSharedJournal ? $existingJournalId : $ops->journal('simple_stock_in'.$suffix, $date, 'Stock received: '.$name, $warehouseId, $ops->pair($ops->account('materials'), $ops->funding($fundingId), $totalCost));
         $id = $ops->insert('material_lots', ['warehouse_id' => $warehouseId, 'supplier_id' => $supplierId, 'material_id' => $itemId, 'reference' => Numbering::next($r->user()->company_id, 'STK'), 'date' => $date, 'journal_entry_id' => $j]);
         DB::table('material_movements')->insert(['company_id' => $r->user()->company_id, 'lot_id' => $id, 'quantity' => $quantity, 'value_aed' => $totalCost, 'reason' => 'purchase', 'created_by' => $r->user()->id, 'created_at' => now()]);
@@ -399,16 +489,34 @@ class SimpleController extends Controller
         return $id;
     }
 
-    public function receive(Request $r)
+    private function receiveLot(Request $r, string $namespace, string $defaultKind)
     {
         $ops = $this->ops($r, 'operations.manage');
-        $d = $r->validate([...$this->common(), 'supplier_id' => 'nullable|integer', 'invoice_reference' => 'nullable|string|max:100', 'due_on' => 'nullable|date_format:Y-m-d|after_or_equal:date', 'name' => 'required|string|max:255', 'unit' => 'required|in:piece,kg,bag,litre', 'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3', 'unit_price' => ['nullable', 'string', 'regex:/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/'], 'total_cost' => ['nullable', 'string', 'regex:/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/', 'numeric', 'min:0'], 'funding_account_id' => 'nullable|integer']);
+        $d = $r->validate([
+            ...$this->common(),
+            'supplier_id' => 'nullable|integer',
+            'invoice_reference' => 'nullable|string|max:100',
+            'due_on' => 'nullable|date_format:Y-m-d|after_or_equal:date',
+            'name' => 'required|string|max:255',
+            'kind' => 'nullable|in:skin,salt,chemical,packing,supply,other',
+            'unit' => 'required|in:piece,kg,bag,litre',
+            'quantity' => 'required|numeric|gt:0|max:99999999|decimal:0,3',
+            'unit_price' => ['nullable', 'string', 'regex:/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/'],
+            'total_cost' => ['nullable', 'string', 'regex:/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/', 'numeric', 'min:0'],
+            'funding_account_id' => 'nullable|integer',
+        ]);
         $d['warehouse_id'] = (int) $d['warehouse_id'];
         if (($d['total_cost'] ?? null) === null || $d['total_cost'] === '') {
             $d['total_cost'] = ! empty($d['unit_price']) ? Decimal::multiply($d['unit_price'], (string) $d['quantity']) : '0.00';
         }
+        $resolvedKind = $d['kind'] ?? null;
+        if (! $resolvedKind || $resolvedKind === 'other') {
+            $resolvedKind = $defaultKind === 'supply'
+                ? $this->normalizeSupplyKind(null, $d['name'])
+                : ($this->isSupplyItem('other', $d['name']) ? $this->normalizeSupplyKind(null, $d['name']) : 'skin');
+        }
 
-        return response()->json($ops->execute('simple:receive', $d, function () use ($ops, $d, $r) {
+        return response()->json($ops->execute($namespace, $d, function () use ($ops, $d, $r, $resolvedKind) {
             $ops->warehouse($d['warehouse_id']);
             if (bccomp($d['total_cost'], '0', 2) > 0) {
                 abort_unless($r->user()->canDo('finance.post'), 403);
@@ -430,10 +538,22 @@ class SimpleController extends Controller
             if (! $funding && bccomp($d['total_cost'], '0', 2) > 0) {
                 $invoice = $ops->insert('supplier_invoices', ['warehouse_id' => $d['warehouse_id'], 'supplier_id' => $supplier, 'reference' => $d['invoice_reference'], 'date' => $d['date'], 'due_on' => $d['due_on'] ?? $d['date'], 'amount' => $d['total_cost']]);
             }
-            $id = $this->createLotReceipt($ops, $r, $d['warehouse_id'], $d['date'], $supplier ? (int) $supplier : null, $d['name'], $d['unit'], (string) $d['quantity'], (string) $d['total_cost'], $funding ? (int) $funding : null, $d['invoice_reference'] ?? null, $d['due_on'] ?? null, $invoice, '', null, $d['unit_price'] ?? null);
+            $id = $this->createLotReceipt($ops, $r, $d['warehouse_id'], $d['date'], $supplier ? (int) $supplier : null, $d['name'], $d['unit'], (string) $d['quantity'], (string) $d['total_cost'], $funding ? (int) $funding : null, $d['invoice_reference'] ?? null, $d['due_on'] ?? null, $invoice, '', null, $d['unit_price'] ?? null, null, null, false, $resolvedKind);
 
             return ['id' => $id];
         }), 201);
+    }
+
+    public function receive(Request $r)
+    {
+        return $this->receiveLot($r, 'simple:receive', 'skin');
+    }
+
+    public function receiveSupply(Request $r)
+    {
+        $r->validate(['kind' => 'required|in:salt,chemical,packing,supply']);
+
+        return $this->receiveLot($r, 'simple:receive-supply', 'supply');
     }
 
     public function pickup(Request $r)
@@ -630,6 +750,7 @@ class SimpleController extends Controller
                     ];
                 } else {
                     $item = $ops->row('material_items', (int) $source);
+                    $ops->fail($this->isSupplyItem($item->kind, $item->name), 'stock_key', 'Warehouse supplies cannot be delivered as customer sales. Record usage on the Supplies page instead.');
                     $remaining = $reqQty;
                     $ops->fail($item->unit === 'piece' && bccomp($remaining, bcadd($remaining, '0', 0), 3) !== 0, 'quantity', 'Pieces must be whole numbers.');
                     $lots = DB::table('material_lots')->where('company_id', $r->user()->company_id)->where('warehouse_id', $w)->where('material_id', $item->id)->orderBy('date')->orderBy('id')->get();

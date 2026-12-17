@@ -118,6 +118,11 @@ export function DailyAction({
         : []),
       field("reason", "Reason"),
     );
+  else if (kind === "supply-usage")
+    fields.push(
+      field("quantity", `Quantity used (${row.unit})`, "weight"),
+      field("reason", "Treatment / usage note"),
+    );
   else if (kind === "return")
     fields.push(
       field("quantity", "Quantity returned", "weight"),
@@ -168,6 +173,13 @@ export function DailyAction({
         url = "/simple/stock-actions";
         body.warehouse_id = row.warehouse_id;
         body.stock_key = row.key;
+      }
+      if (kind === "supply-usage") {
+        url = "/simple/stock-actions";
+        body.kind = "usage";
+        body.warehouse_id = row.warehouse_id;
+        body.stock_key = row.key;
+        body.total_cost = "0.00";
       }
       if (kind === "return" || kind === "cancel-delivery") {
         url = "/simple/deliveries/" + row.id + "/return";
@@ -226,7 +238,9 @@ export function DailyAction({
       title={
         kind === "stock-action"
           ? "Manage stock"
-          : kind === "return"
+          : kind === "supply-usage"
+            ? "Record supply usage"
+            : kind === "return"
             ? "Return delivered stock"
             : kind === "cancel-delivery"
               ? "Cancel delivery"
@@ -249,6 +263,13 @@ export function DailyAction({
           <p className="muted">
             {row.reference ?? row.name ?? row.description}
           </p>
+          {kind === "supply-usage" && (
+            <p className="correction-note">
+              Recording supply usage deducts treated salt, chemicals, or packing
+              materials from warehouse supplies and posts their cost to warehouse
+              operating expenses.
+            </p>
+          )}
           {["cancel", "cancel-delivery"].includes(kind) && (
             <p className="correction-note">
               Deleting reverses the entry and keeps it marked as cancelled in

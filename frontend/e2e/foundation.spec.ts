@@ -30,7 +30,7 @@ test("owner records stock, delivery, expenses and salary through the simple work
     await d.getByRole("button", { name: "Save", exact: true }).click();
     await expect(d).not.toBeVisible();
   };
-  await nav("Add supplies");
+  await nav("Add stock");
   let d = page.getByRole("dialog");
   await d.getByLabel("Item name", { exact: true }).fill("Cow skins");
   await d.getByLabel("Quantity received").fill("10");

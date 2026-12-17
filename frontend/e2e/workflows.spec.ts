@@ -250,7 +250,7 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
     .getByRole("combobox", { name: "Workspace scope" })
     .selectOption(String(f.warehouseA));
   await page.getByRole("button", { name: "Stock", exact: true }).click();
-  await page.getByRole("button", { name: "Add supplies", exact: true }).click();
+  await page.getByRole("button", { name: "Add stock", exact: true }).click();
   let d = page.getByRole("dialog");
   await d.getByLabel("Item name", { exact: true }).fill(f.tag + " Daily skins");
   await d.getByLabel("Quantity received").fill("10");
@@ -538,6 +538,29 @@ test("credit expense, employee edit, and salary advance recovery work in Simple 
   d = page.getByRole("dialog");
   await expect(d.getByLabel(/^New password/)).toBeVisible();
   await d.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.getByRole("button", { name: "Supplies", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Supplies", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add supply", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByRole("button", { name: "Salt", exact: true }).click();
+  await d.getByLabel("Quantity received", { exact: true }).fill("50");
+  await d.getByLabel("Total purchase cost AED", { exact: true }).fill("100.00");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  const supplyRow = page.getByRole("row").filter({ hasText: "Salt" });
+  await expect(supplyRow).toContainText("50 kg");
+  await supplyRow.getByRole("button", { name: "Use supply", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Quantity used (kg)", { exact: true }).fill("10");
+  await d.getByLabel("Treatment / usage note", { exact: true }).fill("Salting skins");
+  await d.getByRole("button", { name: "Confirm & record", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await expect(supplyRow).toContainText("10 kg");
+  await expect(supplyRow).toContainText("40 kg");
+
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Salt" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Salaries", exact: true }).click();
   await page.getByRole("button", { name: "Add employee", exact: true }).click();
