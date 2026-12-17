@@ -566,7 +566,8 @@ class Operations
     public function supplierInvoiceBalance(int $invoice): array
     {
         $i = $this->row('supplier_invoices', $invoice);
-        if (DB::table('simple_purchases as p')->join('simple_events as e', 'e.source_id', '=', 'p.id')->where('p.supplier_invoice_id', $invoice)->where('e.source_type', 'purchase')->where('e.kind', 'cancel')->exists()) {
+        $linkedIds = DB::table('simple_purchases')->where('supplier_invoice_id', $invoice)->pluck('id')->all();
+        if ($linkedIds && DB::table('simple_events')->where('source_type', 'purchase')->where('kind', 'cancel')->whereIn('source_id', $linkedIds)->distinct()->count('source_id') === count($linkedIds)) {
             return ['credits' => $i->amount, 'paid' => '0.00', 'refunds' => '0.00', 'outstanding' => '0.00'];
         }
         $credits = (string) DB::table('stock_adjustments as a')->join('inventory_batches as b', 'b.id', '=', 'a.batch_id')->join('supplier_invoice_matches as m', 'm.receipt_item_id', '=', 'b.receipt_item_id')->where('m.invoice_id', $invoice)->where('a.status', 'approved')->sum('a.supplier_credit');

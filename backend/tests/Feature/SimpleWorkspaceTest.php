@@ -213,4 +213,231 @@ class SimpleWorkspaceTest extends TestCase
         $this->get('/api/simple/export/period-summary/xlsx?from=2026-12-01&to=2026-12-31')->assertOk();
         $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
     }
+
+    public function test_unified_pickup_split_pricing_payments_and_credit_balance(): void
+    {
+        $fac = $this->postJson('/api/records/suppliers', ['name' => 'Al Quasais Facility', 'active' => true])->assertCreated()->json('id');
+
+        // Paid multi-category pickup with split Cow pricing + lowercase "goat" normalization
+        $paidPickup = $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-05',
+            'supplier_id' => $fac,
+            'funding_account_id' => $this->bank,
+            'items' => [
+                ['name' => 'goat', 'unit' => 'piece', 'quantity' => '10', 'unit_price' => '10.00', 'total_cost' => '100.00'],
+                ['name' => 'Cow', 'unit' => 'piece', 'quantity' => '3', 'unit_price' => '10.00', 'total_cost' => '30.00', 'note' => 'Large'],
+                ['name' => 'Cow', 'unit' => 'piece', 'quantity' => '4', 'unit_price' => '7.00', 'total_cost' => '28.00', 'note' => 'Small'],
+            ],
+        ]))->assertCreated()->json();
+
+        $this->assertStringStartsWith('PKP-', $paidPickup['reference']);
+        $this->assertSame(3, $paidPickup['count']);
+        $this->assertSame('158.00', $paidPickup['total_cost']);
+        $this->assertSame('158.00', $paidPickup['paid_amount']);
+        $this->assertSame('0.00', $paidPickup['amount_due']);
+
+        // Case-insensitive "goat" normalized to single "Goat" item
+        $this->assertSame(1, DB::table('material_items')->whereRaw('LOWER(name) = ?', ['goat'])->count());
+        $this->assertSame('Goat', DB::table('material_items')->whereRaw('LOWER(name) = ?', ['goat'])->value('name'));
+
+        // Grouped under 1 PKP row in /simple/purchases and non-empty payment history
+        $purchases = $this->getJson('/api/simple/purchases')->assertOk()->json('data');
+        $this->assertCount(1, $purchases);
+        $this->assertSame($paidPickup['reference'], $purchases[0]['reference']);
+        $this->assertSame('158.00', $purchases[0]['amount']);
+        $this->assertSame('158.00', $purchases[0]['paid_amount']);
+        $this->assertSame('0.00', $purchases[0]['amount_due']);
+        $this->assertCount(3, $purchases[0]['items']);
+
+        $payHist = $this->getJson('/api/simple/payments/purchase/'.$purchases[0]['id'])->assertOk()->json('data');
+        $this->assertCount(1, $payHist);
+        $this->assertSame('158.00', $payHist[0]['amount']);
+        $this->assertSame('Paid at pickup / receipt', $payHist[0]['description']);
+        $this->assertNotEmpty($payHist[0]['account']);
+
+        // Partial credit multi-category pickup (no 3x overstatement, 1 supplier invoice)
+        $creditPickup = $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-06',
+            'supplier_id' => $fac,
+            'funding_account_id' => $this->bank,
+            'paid_amount' => '40.00',
+            'due_on' => '2026-12-20',
+            'items' => [
+                ['name' => 'Goat', 'unit' => 'piece', 'quantity' => '5', 'unit_price' => '12.00', 'total_cost' => '60.00'],
+                ['name' => 'Sheep', 'unit' => 'piece', 'quantity' => '5', 'unit_price' => '8.00', 'total_cost' => '40.00'],
+            ],
+        ]))->assertCreated()->json();
+
+        $this->assertSame('100.00', $creditPickup['total_cost']);
+        $this->assertSame('40.00', $creditPickup['paid_amount']);
+        $this->assertSame('60.00', $creditPickup['amount_due']);
+
+        $purchases2 = $this->getJson('/api/simple/purchases')->assertOk()->json('data');
+        $this->assertCount(2, $purchases2);
+        $this->assertSame('100.00', $purchases2[0]['amount']);
+        $this->assertSame('40.00', $purchases2[0]['paid_amount']);
+        $this->assertSame('60.00', $purchases2[0]['amount_due']);
+
+        // Facility supplier balance aggregates cleanly
+        $supBalances = $this->getJson('/api/simple/supplier-balances')->assertOk()->json('data');
+        $this->assertCount(1, $supBalances);
+        $this->assertSame(2, $supBalances[0]['pickups_count']);
+        $this->assertSame('258.00', $supBalances[0]['total_purchased']);
+        $this->assertSame('198.00', $supBalances[0]['total_paid']);
+        $this->assertSame('60.00', $supBalances[0]['amount_due']);
+
+        // Unpaid pickup can be cancelled atomically across all sibling lines
+        $unpaid = $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-07',
+            'supplier_id' => $fac,
+            'paid_amount' => '0.00',
+            'items' => [
+                ['name' => 'Camel', 'unit' => 'piece', 'quantity' => '2', 'unit_price' => '50.00', 'total_cost' => '100.00'],
+                ['name' => 'Sheep', 'unit' => 'piece', 'quantity' => '2', 'unit_price' => '10.00', 'total_cost' => '20.00'],
+            ],
+        ]))->assertCreated()->json();
+
+        $this->postJson('/api/simple/corrections/purchase/'.$unpaid['ids'][0], $this->payload([
+            'date' => '2026-12-07',
+            'reason' => 'Cancel duplicate unpaid pickup',
+        ]))->assertCreated();
+
+        $purchases3 = $this->getJson('/api/simple/purchases')->assertOk()->json('data');
+        $cancelledRow = collect($purchases3)->firstWhere('reference', $unpaid['reference']);
+        $this->assertTrue($cancelledRow['cancelled']);
+        $this->assertSame('0.00', $cancelledRow['amount_due']);
+
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
+
+    public function test_multi_category_delivery_with_partial_payment_and_accurate_category_profit(): void
+    {
+        $fac = $this->postJson('/api/records/suppliers', ['name' => 'Facility North', 'active' => true])->assertCreated()->json('id');
+        $cust = $this->postJson('/api/records/customers', ['name' => 'Multi Buyer', 'country' => 'Pakistan', 'active' => true])->assertCreated()->json('id');
+
+        $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-05',
+            'supplier_id' => $fac,
+            'funding_account_id' => $this->bank,
+            'items' => [
+                ['name' => 'Goat', 'unit' => 'piece', 'quantity' => '10', 'unit_price' => '10.00', 'total_cost' => '100.00'],
+                ['name' => 'Cow', 'unit' => 'piece', 'quantity' => '5', 'unit_price' => '50.00', 'total_cost' => '250.00'],
+            ],
+        ]))->assertCreated();
+
+        $goatId = DB::table('material_items')->where('name', 'Goat')->value('id');
+        $cowId = DB::table('material_items')->where('name', 'Cow')->value('id');
+
+        // Multi-category delivery: 5 Goat @ 20 (100) + 2 Cow @ 90 (180) = 280 sale, 100 paid now
+        $delId = $this->postJson('/api/simple/deliveries', $this->payload([
+            'date' => '2026-12-06',
+            'customer_id' => $cust,
+            'destination' => 'Lahore',
+            'paid_amount' => '100.00',
+            'funding_account_id' => $this->bank,
+            'items' => [
+                ['stock_key' => 'material:'.$goatId, 'quantity' => '5', 'unit_sale_price' => '20.00', 'sale_amount' => '100.00'],
+                ['stock_key' => 'material:'.$cowId, 'quantity' => '2', 'unit_sale_price' => '90.00', 'sale_amount' => '180.00'],
+            ],
+        ]))->assertCreated()->json('id');
+
+        $deliveries = $this->getJson('/api/simple/deliveries')->assertOk()->json('data');
+        $this->assertSame('280.00', $deliveries[0]['sale_amount']);
+        $this->assertSame('100.00', $deliveries[0]['paid_amount']);
+        $this->assertSame('180.00', $deliveries[0]['amount_due']);
+        $this->assertSame('150.00', $deliveries[0]['net_stock_cost']);
+        $this->assertSame('130.00', $deliveries[0]['gross_profit']);
+
+        // Exact per-category sales & profit in summary (not skewed by piece count)
+        $summary = $this->getJson('/api/simple/summary')->assertOk()->json();
+        $goat = collect($summary['category_breakdown'])->firstWhere('name', 'Goat');
+        $cow = collect($summary['category_breakdown'])->firstWhere('name', 'Cow');
+        $this->assertSame('100.00', $goat['sales_total']);
+        $this->assertSame('50.00', $goat['cogs']);
+        $this->assertSame('50.00', $goat['gross_profit']);
+        $this->assertSame('180.00', $cow['sales_total']);
+        $this->assertSame('100.00', $cow['cogs']);
+        $this->assertSame('80.00', $cow['gross_profit']);
+
+        $this->postJson('/api/simple/deliveries/'.$delId.'/payment', $this->payload([
+            'date' => '2026-12-07',
+            'amount' => '180.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $this->getJson('/api/simple/deliveries')->assertJsonPath('data.0.amount_due', '0.00');
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
+
+    public function test_phase_two_credit_expenses_vendor_and_salary_advance_recovery(): void
+    {
+        // Paid expense with vendor and receipt ref + unpaid credit expense
+        $this->postJson('/api/simple/expenses', $this->payload([
+            'date' => '2026-12-06',
+            'category' => 'Fuel / Petrol',
+            'description' => 'Diesel fill',
+            'vendor' => 'ENOC Station',
+            'receipt_reference' => 'RCPT-44',
+            'amount' => '60.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $this->postJson('/api/simple/expenses', $this->payload([
+            'date' => '2026-12-07',
+            'category' => 'Warehouse',
+            'description' => 'Monthly rent',
+            'vendor' => 'Al Quasais Landlord',
+            'amount' => '500.00',
+            'funding_account_id' => null,
+        ]))->assertCreated();
+
+        // Unpaid monthly salary accrual, advance, then advance recovery
+        $employee = $this->employee();
+        $this->postJson('/api/simple/salaries', $this->payload([
+            'date' => '2026-12-05',
+            'employee_id' => $employee,
+            'kind' => 'salary',
+            'salary_amount' => '200.00',
+            'paid_amount' => '0.00',
+            'funding_account_id' => null,
+        ]))->assertCreated();
+
+        $this->postJson('/api/simple/salaries', $this->payload([
+            'date' => '2026-12-06',
+            'employee_id' => $employee,
+            'kind' => 'advance',
+            'salary_amount' => '0.00',
+            'paid_amount' => '40.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $this->postJson('/api/simple/salaries', $this->payload([
+            'date' => '2026-12-07',
+            'employee_id' => $employee,
+            'kind' => 'advance_recovery',
+            'salary_amount' => '0.00',
+            'paid_amount' => '40.00',
+            'funding_account_id' => null,
+        ]))->assertCreated();
+
+        $expenses = $this->getJson('/api/simple/expenses')->assertOk()->json('data');
+        $rent = collect($expenses)->firstWhere('category', 'Warehouse');
+        $fuel = collect($expenses)->firstWhere('category', 'Fuel / Petrol');
+        $labour = collect($expenses)->firstWhere('category', 'Salaries');
+        $this->assertSame('Monthly rent · Al Quasais Landlord', $rent['description']);
+        $this->assertSame('Accounts payable', $rent['payment_account']);
+        $this->assertSame('Diesel fill · ENOC Station · Ref RCPT-44', $fuel['description']);
+        $this->assertSame('Bank', $fuel['payment_account']);
+        $this->assertNotNull($labour);
+        $this->assertSame('Salaries payable', $labour['payment_account']);
+
+        $salaries = $this->getJson('/api/simple/salaries')->assertOk()->json('data');
+        $empRow = collect($salaries)->firstWhere('id', $employee);
+        $this->assertSame('Staff', $empRow['job_title']);
+        $this->assertSame('200.00', $empRow['accrued']);
+        $this->assertSame('160.00', $empRow['payable']);
+        $this->assertSame('0.00', $empRow['advances']);
+
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
 }

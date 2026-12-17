@@ -300,6 +300,27 @@ p {
   box-shadow: var(--shadow-sm);
 }
 
+.mode-back-wrap {
+  margin: 0 14px 14px;
+}
+
+.mode-back-btn {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  background: var(--soft);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-back-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 .sidebar nav {
   overflow-y: auto;
   flex: 1;
@@ -3185,6 +3206,7 @@ tbody tr:hover {
   .desktop-sidebar-collapsed .workspace-chip > div:nth-child(2),
   .desktop-sidebar-collapsed .workspace-chip > svg,
   .desktop-sidebar-collapsed .mode-switch,
+  .desktop-sidebar-collapsed .mode-back-wrap,
   .desktop-sidebar-collapsed .sidebar-bottom > p,
   .desktop-sidebar-collapsed .foundation-badge,
   .desktop-sidebar-collapsed .profile > span:nth-child(2),
@@ -3782,4 +3804,75 @@ tbody tr:hover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Phase 1: Split-price pickup/delivery rows & interactive skin cards */
+.skin-card-btn {
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+
+.skin-card-btn:hover {
+  border-color: var(--accent);
+}
+
+.skin-card-btn.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.pickup-table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--soft);
+}
+
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mini-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.mini-btn.danger:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.line-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pickup-table select {
+  width: 100%;
+  min-width: 130px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink);
 }

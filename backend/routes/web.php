@@ -25,6 +25,7 @@ Route::prefix('api')->group(function () {
         Route::post('/simple/statement-check', [SimpleController::class, 'statementCheck']);
         Route::post('/simple/cashbook/{id}/unmatch', [SimpleController::class, 'unmatchBank']);
         Route::get('/simple/customer-balances', [SimpleController::class, 'customerBalances']);
+        Route::get('/simple/supplier-balances', [SimpleController::class, 'supplierBalances']);
         Route::get('/simple/payments/{type}/{id}', [SimpleController::class, 'paymentHistory']);
         Route::get('/simple/purchases', [SimpleController::class, 'purchases']);
         Route::post('/simple/purchases/{id}/payment', [SimpleController::class, 'settlePurchase']);

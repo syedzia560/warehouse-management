@@ -30,7 +30,7 @@ test("owner records stock, delivery, expenses and salary through the simple work
     await d.getByRole("button", { name: "Save", exact: true }).click();
     await expect(d).not.toBeVisible();
   };
-  await nav("Add stock");
+  await nav("Add supplies");
   let d = page.getByRole("dialog");
   await d.getByLabel("Item name", { exact: true }).fill("Cow skins");
   await d.getByLabel("Quantity received").fill("10");
@@ -43,7 +43,7 @@ test("owner records stock, delivery, expenses and salary through the simple work
   d = page.getByRole("dialog");
   await d.getByLabel("Quantity delivered").fill("4");
   await d.getByLabel("Delivered to / destination").fill("Pakistan");
-  await d.getByLabel("Sale amount AED (if applicable)").fill("80.00");
+  await d.getByLabel("Sale price / piece (AED)").fill("20.00");
   await d.getByRole("button", { name: "Add customer", exact: true }).click();
   await d.getByLabel("Partner name", { exact: true }).fill("Pakistan buyer");
   await d.getByLabel("Customer country", { exact: true }).fill("Pakistan");
@@ -82,7 +82,8 @@ test("owner records stock, delivery, expenses and salary through the simple work
     page.getByRole("row").filter({ hasText: "Daily employee" }),
   ).toContainText("50.00");
   await nav("Overview");
-  await expect(page.getByText("AED -70.00", { exact: true })).toBeVisible();
+  await expect(page.locator(".kpi-card-loss")).toContainText("-AED");
+  await expect(page.locator(".kpi-card-loss")).toContainText("70.00");
   await expect(
     page.getByRole("button", { name: "Collection trips", exact: true }),
   ).toHaveCount(0);

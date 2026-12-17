@@ -49,6 +49,13 @@ test("warehouse accountant cannot switch scope, read foreign employees or see a 
     page.getByRole("combobox", { name: "Workspace scope" }),
   ).toHaveCount(0);
   await expect(page.locator(".warehouse-badge")).toHaveText(f.warehouseAName);
+  await expect(
+    page.getByRole("group", { name: "Workspace mode" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Open Full ERP workspace", exact: true }),
+  ).toHaveCount(0);
   await nav(page, "Employees & drivers");
   await expect(
     page.getByRole("row").filter({ hasText: f.alice }),
@@ -198,8 +205,17 @@ test("owner can switch between Simple daily mode and Full ERP workspace", async 
   await expect(
     page.getByRole("button", { name: "Collection trips", exact: true }),
   ).toHaveCount(0);
-  const switcher = page.getByRole("group", { name: "Workspace mode" });
-  await switcher.getByRole("button", { name: "Full ERP", exact: true }).click();
+  await expect(
+    page.getByRole("group", { name: "Workspace mode" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Open Full ERP workspace", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Company settings", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Dashboard", exact: true }),
   ).toBeVisible();
@@ -214,7 +230,9 @@ test("owner can switch between Simple daily mode and Full ERP workspace", async 
       page.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
   }
-  await switcher.getByRole("button", { name: "Simple", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Back to Simple mode", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
@@ -232,7 +250,7 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
     .getByRole("combobox", { name: "Workspace scope" })
     .selectOption(String(f.warehouseA));
   await page.getByRole("button", { name: "Stock", exact: true }).click();
-  await page.getByRole("button", { name: "Add stock", exact: true }).click();
+  await page.getByRole("button", { name: "Add supplies", exact: true }).click();
   let d = page.getByRole("dialog");
   await d.getByLabel("Item name", { exact: true }).fill(f.tag + " Daily skins");
   await d.getByLabel("Quantity received").fill("10");
@@ -288,7 +306,7 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
   d = page.getByRole("dialog");
   await d.getByLabel("Quantity delivered").fill("4");
   await d.getByLabel("Delivered to / destination").fill("Pakistan");
-  await d.getByLabel("Sale amount AED (if applicable)").fill("80.00");
+  await d.getByLabel("Sale price / piece (AED)").fill("20.00");
   await d.getByRole("button", { name: "Add customer", exact: true }).click();
   await d
     .getByLabel("Partner name", { exact: true })
@@ -392,4 +410,118 @@ test("facility multi-category pickup, category profit and 1-month expense summar
   await expect(
     page.getByRole("row").filter({ hasText: "Fuel / Petrol" }),
   ).toContainText("30.00");
+});
+
+test("unified split-price pickup records non-empty payments and multi-category delivery", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+  await page.getByRole("button", { name: "Daily pickup", exact: true }).click();
+  let d = page.getByRole("dialog");
+  await d.getByRole("button", { name: "Add facility", exact: true }).click();
+  await d.getByLabel("Facility name", { exact: true }).fill(f.tag + " Split Facility");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await d.getByLabel("Goat pieces", { exact: true }).fill("10");
+  await d.getByLabel("Goat purchase price", { exact: true }).fill("10.00");
+  await d.getByLabel("Cow pieces", { exact: true }).fill("3");
+  await d.getByLabel("Cow purchase price", { exact: true }).fill("10.00");
+  await d
+    .getByRole("button", { name: "Split" })
+    .nth(1)
+    .click();
+  await d.getByLabel(/Cow pieces line/).fill("4");
+  await d.getByLabel(/Cow purchase price line/).fill("7.00");
+  await d.getByRole("button", { name: "Save pickup", exact: true }).click();
+  await expect(d).not.toBeVisible();
+
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: /^Cow/ })).toContainText(
+    "7 pieces",
+  );
+  await page.getByRole("button", { name: "Purchases", exact: true }).click();
+  const pkpRow = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Split Facility" });
+  await expect(pkpRow).toHaveCount(1);
+  await expect(pkpRow).toContainText("PKP-");
+  await expect(pkpRow).toContainText("158.00");
+  await pkpRow.getByRole("button", { name: "Payments", exact: true }).click();
+  d = page.getByRole("dialog");
+  await expect(d).toContainText("Paid at pickup / receipt");
+  await expect(d).toContainText("158.00");
+  await d.getByRole("button", { name: "Close" }).click();
+  await expect(d).not.toBeVisible();
+});
+
+test("credit expense, employee edit, and salary advance recovery work in Simple mode", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+
+  await page.getByRole("button", { name: "Expenses", exact: true }).click();
+  await page.getByRole("button", { name: "Add expense", exact: true }).click();
+  let d = page.getByRole("dialog");
+  await d.getByRole("combobox", { name: "Expense category" }).click();
+  await d.getByRole("option", { name: "Maintenance", exact: true }).click();
+  await d.getByLabel("Description", { exact: true }).fill(f.tag + " Chiller service");
+  await d.getByLabel("Vendor / payee", { exact: true }).fill("CoolTech");
+  await d.getByLabel("Receipt / bill ref", { exact: true }).fill("INV-99");
+  await d.getByLabel("Amount AED", { exact: true }).fill("75.00");
+  await d.getByRole("combobox", { name: "Payment status" }).selectOption("unpaid");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  const expRow = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Chiller service" });
+  await expect(expRow).toContainText("Accounts payable");
+  await expect(expRow).toContainText("CoolTech");
+
+  await page.getByRole("button", { name: "Salaries", exact: true }).click();
+  await page.getByRole("button", { name: "Add employee", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Employee name", { exact: true }).fill(f.tag + " Driver");
+  await d.getByLabel("Monthly salary AED", { exact: true }).fill("200.00");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+
+  let empRow = page.getByRole("row").filter({ hasText: f.tag + " Driver" });
+  await empRow.getByRole("button", { name: "Edit", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Job title", { exact: true }).fill("Truck Driver");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await expect(empRow).toContainText("Truck Driver");
+
+  await empRow.getByRole("button", { name: "Pay salary", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByLabel("Amount paid AED", { exact: true }).fill("0.00");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await expect(empRow).toContainText("200.00");
+
+  await empRow.getByRole("button", { name: "Pay balance", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByRole("combobox", { name: "Payment type" }).selectOption("advance");
+  await d.getByLabel("Amount paid AED", { exact: true }).fill("40.00");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await expect(empRow).toContainText("40.00");
+
+  await empRow.getByRole("button", { name: "Pay balance", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d
+    .getByRole("combobox", { name: "Payment type" })
+    .selectOption("advance_recovery");
+  await d.getByLabel("Amount to deduct AED", { exact: true }).fill("40.00");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await expect(empRow).toContainText("160.00");
 });

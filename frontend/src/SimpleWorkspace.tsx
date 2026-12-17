@@ -14,6 +14,7 @@ import {
   TrendingUp,
   TrendingDown,
   Info,
+  X,
 } from "lucide-react";
 import { api, money, today, type Row } from "./api";
 import {
@@ -34,6 +35,7 @@ export const simpleTitles: Record<string, string> = {
   "simple-reports": "Reports",
   "simple-accounting": "Accounting",
   "simple-purchases": "Purchases",
+  "simple-supplier-balances": "Facility balances",
   "simple-cashbook": "Cash & bank",
   "simple-history": "Activity history",
   "simple-customer-balances": "Customer balances",
@@ -51,6 +53,7 @@ const EXPENSE_TYPES = [
   "Electricity",
   "Miscellaneous",
 ];
+const DIRECT_EXPENSE_TYPES = EXPENSE_TYPES.filter((t) => t !== "Salaries");
 const monthsAgo = (months: number): string => {
   const [y, m, d] = today().split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1 - months, d));
@@ -160,7 +163,8 @@ export function SimpleWorkspace({
   const [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
     [preset, setPreset] = useState("all"),
-    [expenseCategory, setExpenseCategory] = useState("all");
+    [expenseCategory, setExpenseCategory] = useState("all"),
+    [skinFilter, setSkinFilter] = useState("all");
   const [dailyAction, setDailyAction] = useState<{
     kind: string;
     row: Row;
@@ -191,6 +195,7 @@ export function SimpleWorkspace({
     setSearch("");
     setStatus("all");
     setExpenseCategory("all");
+    setSkinFilter("all");
     setLoading(true);
     const endpoint =
       page === "dashboard" || page === "simple-reports"
@@ -199,6 +204,7 @@ export function SimpleWorkspace({
               "settings",
               "accounting",
               "purchases",
+              "supplier-balances",
               "cashbook",
               "history",
               "customer-balances",
@@ -276,7 +282,7 @@ export function SimpleWorkspace({
       icon: Truck,
     },
     {
-      label: "Add stock",
+      label: "Add supplies",
       kind: "stock",
       permission: "operations.manage",
       icon: Package,
@@ -302,6 +308,10 @@ export function SimpleWorkspace({
         expenseCategory === "all" ||
         normalizeExpenseBucket(row.category, row.employee_id) ===
           expenseCategory) &&
+      (resource !== "stock" ||
+        skinFilter === "all" ||
+        String(row.name ?? "").trim().toLowerCase() ===
+          skinFilter.toLowerCase()) &&
       (status === "all" ||
         (resource === "stock"
           ? status === "available"
@@ -318,7 +328,13 @@ export function SimpleWorkspace({
     setDailyAction({ kind, row });
   };
   if (
-    ["purchases", "cashbook", "history", "customer-balances"].includes(resource)
+    [
+      "purchases",
+      "supplier-balances",
+      "cashbook",
+      "history",
+      "customer-balances",
+    ].includes(resource)
   )
     return (
       <DailyTools
@@ -378,7 +394,7 @@ export function SimpleWorkspace({
                 <Truck size={16} /> Daily pickup
               </Button>
               <Button secondary onClick={() => action("stock")}>
-                <Plus size={16} /> Add stock
+                <Plus size={16} /> Add supplies
               </Button>
               <Button secondary onClick={() => action("delivery")}>
                 Record delivery
@@ -439,20 +455,20 @@ export function SimpleWorkspace({
           <div className="utility-bar">
             <div>
               {resource === "stock" && can("finance.view") && (
-                <Button
-                  secondary
-                  onClick={() => navigate("simple-purchases")}
-                >
-                  Purchases
-                </Button>
-              )}
-              {resource === "stock" && can("operations.manage") && (
-                <Button
-                  secondary
-                  onClick={() => navigate("control-material-counts")}
-                >
-                  Counts & losses
-                </Button>
+                <>
+                  <Button
+                    secondary
+                    onClick={() => navigate("simple-purchases")}
+                  >
+                    Purchases
+                  </Button>
+                  <Button
+                    secondary
+                    onClick={() => navigate("simple-supplier-balances")}
+                  >
+                    Supplier balances
+                  </Button>
+                </>
               )}
               {resource === "salaries" && can("hr.view") && (
                 <Button secondary onClick={() => navigate("control-payroll")}>
@@ -481,7 +497,9 @@ export function SimpleWorkspace({
             </div>
           </div>
         )}
-      {["deliveries", "expenses", "salaries", "reports"].includes(resource) && (
+      {["dashboard", "deliveries", "expenses", "salaries", "reports"].includes(
+        resource,
+      ) && (
         <div className="daily-filters">
           <div className="period-presets" role="group" aria-label="Period range">
             {[
@@ -1262,70 +1280,28 @@ export function SimpleWorkspace({
           <div className="accounting-grid">
             {[
               [
+                "simple-cashbook",
+                "Cash & bank",
+                "Review balances, money in and out, add opening funds, and match bank statements.",
+                "finance.view",
+              ],
+              [
+                "simple-supplier-balances",
+                "Facility / supplier balances",
+                "See total pickups, paid amounts and balances due per facility.",
+                "finance.view",
+              ],
+              [
                 "simple-customer-balances",
                 "Customer balances",
                 "See outstanding customer balances from daily deliveries.",
                 "finance.view",
               ],
               [
-                "simple-purchases",
-                "Purchases & suppliers",
-                "See purchase invoices, unpaid balances and record supplier payments.",
-                "finance.view",
-              ],
-              [
-                "simple-cashbook",
-                "Cash & bank",
-                "Review balances, money in and out, and match bank statement entries.",
-                "finance.view",
-              ],
-              [
                 "simple-history",
-                "Corrections & stock activity",
+                "Activity & corrections",
                 "Review corrections, returns and warehouse stock actions.",
                 "finance.view",
-              ],
-              [
-                "accounts",
-                "Chart of accounts",
-                "Browse cash, bank, assets, liabilities, income and expense accounts.",
-                "finance.view",
-              ],
-              [
-                "journals",
-                "General ledger",
-                "Review transaction entries and their debit and credit details.",
-                "finance.view",
-              ],
-              [
-                "reports",
-                "Trial balance",
-                "Check account balances and total debits and credits.",
-                "finance.view",
-              ],
-              [
-                "capital",
-                "Owner funds",
-                "Record capital introduced and owner withdrawals.",
-                "company.manage",
-              ],
-              [
-                "control-payments",
-                "Supplier payments",
-                "Record payments against supplier invoices.",
-                "finance.post",
-              ],
-              [
-                "warehouse-profit",
-                "Profit & reconciliation",
-                "Review warehouse profit and reconcile inventory with the ledger.",
-                "finance.view",
-              ],
-              [
-                "periods",
-                "Financial periods",
-                "Close periods to protect completed financial records.",
-                "periods.manage",
               ],
             ]
               .filter(([, , , permission]) => can(permission))
@@ -1345,13 +1321,37 @@ export function SimpleWorkspace({
                 </button>
               ))}
           </div>
+          <details className="panel simple-older-tools" style={{ marginTop: 18 }}>
+            <summary>Accountant & ledger tools</summary>
+            <p>
+              Open purchase invoices, general ledger journals, trial balance, and
+              accounting controls.
+            </p>
+            <div className="simple-tool-links">
+              {[
+                ["simple-purchases", "Purchases & pickups", "finance.view"],
+                ["accounts", "Chart of accounts", "finance.view"],
+                ["journals", "General ledger", "finance.view"],
+                ["reports", "Trial balance", "finance.view"],
+                ["capital", "Owner funds", "company.manage"],
+                ["warehouse-profit", "Profit & reconciliation", "finance.view"],
+                ["periods", "Financial periods", "periods.manage"],
+              ]
+                .filter(([, , p]) => can(p))
+                .map(([id, label]) => (
+                  <Button secondary key={id} onClick={() => navigate(id)}>
+                    {label}
+                  </Button>
+                ))}
+            </div>
+          </details>
         </>
       ) : resource === "settings" ? (
         <>
           <div className="simple-actions settings-actions">
             {[
               ["ops-warehouses", "Warehouses", "warehouses.manage"],
-              ["suppliers", "Suppliers", "masters.view"],
+              ["suppliers", "Facilities / suppliers", "masters.view"],
               ["customers", "Customers", "masters.view"],
               ["users", "Users & access", "users.manage"],
               ["settings", "Company details", "company.manage"],
@@ -1367,28 +1367,30 @@ export function SimpleWorkspace({
                 </button>
               ))}
           </div>
-          <details className="panel simple-older-tools">
-            <summary>Other existing records</summary>
-            <p>Open older records when you need them.</p>
-            <div className="simple-tool-links">
-              {[
-                ["ops-batches", "Existing batches", "operations.view"],
-                ["ops-containers", "Existing shipments", "operations.view"],
-                ["capital", "Owner funds", "company.manage"],
-                ["journals", "Accounting entries", "finance.view"],
-                ["reports", "Account balances", "finance.view"],
-                ["imports", "Import records", "company.manage"],
-                ["ops-work", "Salary adjustments", "hr.manage"],
-                ["ops-employee-payments", "Advance recovery", "hr.pay"],
-              ]
-                .filter(([, , p]) => can(p))
-                .map(([id, label]) => (
-                  <Button secondary key={id} onClick={() => navigate(id)}>
-                    {label}
-                  </Button>
-                ))}
-            </div>
-          </details>
+          {context.is_super_admin && (
+            <details className="panel simple-older-tools">
+              <summary>Other existing records</summary>
+              <p>Open older records when you need them.</p>
+              <div className="simple-tool-links">
+                {[
+                  ["ops-batches", "Existing batches", "operations.view"],
+                  ["ops-containers", "Existing shipments", "operations.view"],
+                  ["capital", "Owner funds", "company.manage"],
+                  ["journals", "Accounting entries", "finance.view"],
+                  ["reports", "Account balances", "finance.view"],
+                  ["imports", "Import records", "company.manage"],
+                  ["ops-work", "Salary adjustments", "hr.manage"],
+                  ["ops-employee-payments", "Advance recovery", "hr.pay"],
+                ]
+                  .filter(([, , p]) => can(p))
+                  .map(([id, label]) => (
+                    <Button secondary key={id} onClick={() => navigate(id)}>
+                      {label}
+                    </Button>
+                  ))}
+              </div>
+            </details>
+          )}
         </>
       ) : (
         <>
@@ -1398,13 +1400,25 @@ export function SimpleWorkspace({
                 {summary!.category_breakdown
                   .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
                   .map((cat: Row) => (
-                    <article className="panel skin-card" key={cat.name}>
+                    <button
+                      type="button"
+                      className={
+                        "panel skin-card skin-card-btn" +
+                        (skinFilter === cat.name ? " active" : "")
+                      }
+                      key={cat.name}
+                      onClick={() =>
+                        setSkinFilter((prev) =>
+                          prev === cat.name ? "all" : cat.name,
+                        )
+                      }
+                    >
                       <header>
                         <span>{cat.name} skins</span>
                         <small>{number(cat.pieces_in)} in</small>
                       </header>
                       <strong>
-                        {number(cat.on_hand)} {unit(cat.unit)}
+                        {number(cat.on_hand)} {unit(cat.unit, cat.on_hand)}
                       </strong>
                       <small>
                         {number(cat.pieces_out)} out
@@ -1412,7 +1426,7 @@ export function SimpleWorkspace({
                           ? ` · Avg buy AED ${money(cat.avg_purchase_price)}`
                           : ""}
                       </small>
-                    </article>
+                    </button>
                   ))}
               </div>
             )}
@@ -1583,6 +1597,7 @@ export function SimpleWorkspace({
                               "Category",
                               "Description",
                               "Warehouse",
+                              "Paid via",
                               "Amount AED",
                               "Status",
                               "",
@@ -1591,6 +1606,7 @@ export function SimpleWorkspace({
                               "Employee",
                               "Warehouse",
                               "Pay rate AED",
+                              "Accrued AED",
                               "Salary paid AED",
                               "Still due AED",
                               "Advances AED",
@@ -1683,12 +1699,17 @@ export function SimpleWorkspace({
                           <small className="row-detail">{r.customer}</small>
                         </td>
                         <td>
-                          {r.items
-                            .map(
-                              (i: Row) =>
-                                `${i.name}: ${number(i.quantity)} ${unit(i.unit)}`,
-                            )
-                            .join(", ")}
+                          {r.items.map((i: Row, idx: number) => (
+                            <div key={idx}>
+                              {i.name}: {number(i.quantity)}{" "}
+                              {unit(i.unit, i.quantity)}
+                              {i.unit_sale_price != null &&
+                              Number(i.unit_sale_price) > 0
+                                ? ` @ ${money(i.unit_sale_price)}`
+                                : ""}
+                              {i.note ? ` (${i.note})` : ""}
+                            </div>
+                          ))}
                         </td>
                         {can("finance.view") && (
                           <>
@@ -1706,7 +1727,12 @@ export function SimpleWorkspace({
                               {r.currency && r.currency !== "AED"
                                 ? r.currency + " "
                                 : ""}
-                              {money(r.sale_amount)}
+                              {money(r.net_sale ?? r.sale_amount)}
+                              {Number(r.credited ?? 0) > 0 && (
+                                <small className="row-detail">
+                                  Orig {money(r.sale_amount)}
+                                </small>
+                              )}
                             </td>
                             <td>
                               {r.gross_profit == null
@@ -1774,6 +1800,7 @@ export function SimpleWorkspace({
                         <td>{r.category}</td>
                         <td>{r.description}</td>
                         <td>{r.warehouse ?? "Company"}</td>
+                        <td>{r.payment_account ?? "—"}</td>
                         <td>{money(r.amount)}</td>
                         <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                         <td>
@@ -1793,38 +1820,77 @@ export function SimpleWorkspace({
                       <>
                         <td>
                           <strong>{r.name}</strong>
-                          {!r.active && <small> · Inactive</small>}
+                          {r.job_title && (
+                            <small className="row-detail">
+                              {r.job_title}
+                              {!r.active ? " · Inactive" : ""}
+                            </small>
+                          )}
+                          {!r.job_title && !r.active && <small> · Inactive</small>}
                         </td>
                         <td>{r.warehouse}</td>
                         <td>
                           {money(r.rate)} / {r.payment_basis}
                         </td>
+                        <td>{money(r.accrued)}</td>
                         <td>{money(r.paid)}</td>
                         <td>{money(r.payable)}</td>
                         <td>{money(r.advances)}</td>
                         <td>
-                          <Button
-                            secondary
-                            onClick={() => setEmployeeHistory(r)}
-                          >
-                            History
-                          </Button>
-                          {r.active && can("hr.pay") && (
+                          <div className="row-actions">
                             <Button
                               secondary
-                              onClick={() => action("salary", r)}
+                              onClick={() => setEmployeeHistory(r)}
                             >
-                              {Number(r.payable) > 0
-                                ? "Pay balance"
-                                : "Pay salary"}
+                              History
                             </Button>
-                          )}
+                            {can("hr.manage") && (
+                              <Button
+                                secondary
+                                onClick={() => action("employee-edit", r)}
+                              >
+                                Edit
+                              </Button>
+                            )}
+                            {r.active && can("hr.pay") && (
+                              <Button
+                                secondary
+                                onClick={() => action("salary", r)}
+                              >
+                                {Number(r.payable) > 0
+                                  ? "Pay balance"
+                                  : "Pay salary"}
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </>
                     )}
                   </tr>
                 ))}
               </tbody>
+              {resource === "expenses" && filtered.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td colSpan={5}>
+                      <strong>Filtered total (active)</strong>
+                    </td>
+                    <td>
+                      <strong>
+                        AED{" "}
+                        {money(
+                          filtered.reduce(
+                            (acc, r) =>
+                              acc + (r.cancelled ? 0 : Number(r.amount ?? 0)),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td colSpan={2} />
+                  </tr>
+                </tfoot>
+              )}
             </table>
               {!filtered.length && (
                 <p className="simple-loading">
@@ -1877,6 +1943,19 @@ export function SimpleWorkspace({
             saved={() => {
               setDialog(null);
               changed("Facility pickup recorded.");
+            }}
+          />
+        ) : dialog.kind === "delivery" ? (
+          <DailyDeliveryModal
+            row={dialog.row}
+            context={context}
+            warehouse={warehouse}
+            options={options}
+            stock={stock}
+            close={() => setDialog(null)}
+            saved={() => {
+              setDialog(null);
+              changed("Delivery recorded.");
             }}
           />
         ) : (
@@ -1977,14 +2056,21 @@ function SimpleForm({
     kind: row && Number(row.payable) > 0 ? "payment" : "salary",
     paid: "yes",
     stock_key: row?.key ?? "",
-    name: "",
+    name: kind === "employee-edit" ? (row?.name ?? "") : "",
     quantity: "",
     amount: row?.amount_due ?? "",
     funding_account_id: options.funding_accounts?.[0]?.id ?? "",
-    job_title: "Staff",
-    rate: "0.00",
+    job_title: kind === "employee-edit" ? (row?.job_title ?? "Staff") : "Staff",
+    payment_basis:
+      kind === "employee-edit" ? (row?.payment_basis ?? "monthly") : "monthly",
+    rate: kind === "employee-edit" ? (row?.rate ?? "0.00") : "0.00",
+    phone: kind === "employee-edit" ? (row?.phone ?? "") : "",
+    active: kind === "employee-edit" ? (row?.active ? "true" : "false") : "true",
     employee_id: kind === "salary" ? (row?.id ?? "") : "",
     category: "Warehouse",
+    expense_status: "paid",
+    vendor: "",
+    receipt_reference: "",
     purchase_status: "paid",
     supplier_id: "",
     customer_id: "",
@@ -2005,6 +2091,18 @@ function SimpleForm({
         const e = options.employees.find((e: Row) => e.id === Number(value));
         if (e) {
           next.salary_amount = e.rate;
+          next.paid_amount = next.kind === "advance_recovery" ? "0.00" : e.rate;
+        }
+      }
+      if (name === "kind" && kind === "salary") {
+        const e = options.employees.find(
+          (e: Row) => e.id === Number(next.employee_id),
+        );
+        if (value === "advance_recovery") {
+          next.paid_amount = e?.advances && Number(e.advances) > 0 ? e.advances : "";
+        } else if (value === "advance") {
+          next.paid_amount = "";
+        } else if (e) {
           next.paid_amount = e.rate;
         }
       }
@@ -2106,7 +2204,10 @@ function SimpleForm({
       s.warehouse_id === Number(chosenWarehouse) && Number(s.available) > 0,
   );
   const selected = stockChoices.find((s) => s.key === form.stock_key);
-  let fields: Field[] = [...(context.is_super_admin ? [wh] : []), when];
+  let fields: Field[] =
+    kind === "employee-edit"
+      ? []
+      : [...(context.is_super_admin ? [wh] : []), when];
   if (kind === "stock")
     fields.push(
       field(
@@ -2210,11 +2311,17 @@ function SimpleForm({
         "Expense category",
         "select",
         true,
-        EXPENSE_TYPES.map((s) => ({ value: s, label: s })),
+        DIRECT_EXPENSE_TYPES.map((s) => ({ value: s, label: s })),
       ),
       field("description", "Description"),
+      field("vendor", "Vendor / payee", "text", false),
+      field("receipt_reference", "Receipt / bill ref", "text", false),
       field("amount", "Amount AED", "money"),
-      funding,
+      field("expense_status", "Payment status", "select", true, [
+        { value: "paid", label: "Paid now" },
+        { value: "unpaid", label: "Unpaid / on credit" },
+      ]),
+      ...(form.expense_status !== "unpaid" ? [funding] : []),
     );
   if (kind === "salary")
     fields.push(
@@ -2231,18 +2338,47 @@ function SimpleForm({
         { value: "salary", label: "Record monthly salary and payment" },
         { value: "payment", label: "Pay an existing balance" },
         { value: "advance", label: "Salary advance" },
+        { value: "advance_recovery", label: "Deduct / recover advance" },
       ]),
       ...(form.kind === "salary"
         ? [field("salary_amount", "Salary for this month AED", "amount")]
         : []),
-      field("paid_amount", "Amount paid AED", "amount"),
-      funding,
+      field(
+        "paid_amount",
+        form.kind === "advance_recovery"
+          ? "Amount to deduct AED"
+          : "Amount paid AED",
+        "amount",
+      ),
+      ...(form.kind !== "advance_recovery" &&
+      (form.kind !== "salary" || Number(form.paid_amount) > 0)
+        ? [funding]
+        : []),
     );
-  if (kind === "employee")
+  if (kind === "employee" || kind === "employee-edit")
     fields.push(
       field("name", "Employee name"),
-      field("rate", "Monthly salary AED", "amount"),
+      field("job_title", "Job title"),
+      field("payment_basis", "Pay basis", "select", true, [
+        { value: "monthly", label: "Monthly" },
+        { value: "day", label: "Daily" },
+        { value: "piece", label: "Per piece" },
+        { value: "job", label: "Per job" },
+      ]),
+      field(
+        "rate",
+        form.payment_basis === "monthly" ? "Monthly salary AED" : "Pay rate AED",
+        "amount",
+      ),
       field("phone", "Phone", "text", false),
+      ...(kind === "employee-edit"
+        ? [
+            field("active", "Status", "select", true, [
+              { value: "true", label: "Active" },
+              { value: "false", label: "Inactive" },
+            ]),
+          ]
+        : []),
     );
   if (kind === "payment")
     fields = [when, field("amount", "Payment received AED", "money"), funding];
@@ -2292,8 +2428,20 @@ function SimpleForm({
         body.paid = body.paid === "yes";
         if (!selected?.key.startsWith("batch:")) delete body.weight_kg;
       }
-      if (kind === "salary")
+      if (kind === "expense") {
+        if (body.expense_status === "unpaid") body.funding_account_id = null;
+        delete body.expense_status;
+      }
+      if (kind === "salary") {
         body.salary_amount = String(body.salary_amount ?? "0.00");
+        if (
+          body.kind === "advance_recovery" ||
+          (body.kind === "salary" && !(Number(body.paid_amount) > 0))
+        ) {
+          body.funding_account_id = null;
+        }
+      }
+      let method: "POST" | "PATCH" = "POST";
       if (kind === "employee") {
         url = "/ops/employees";
         body = {
@@ -2301,15 +2449,27 @@ function SimpleForm({
           warehouse_id: Number(chosenWarehouse),
           name: form.name,
           phone: form.phone || null,
-          job_title: "Staff",
+          job_title: form.job_title || "Staff",
           starts_on: form.date,
-          payment_basis: "monthly",
+          payment_basis: form.payment_basis || "monthly",
           rate: String(form.rate ?? "0.00"),
+        };
+      }
+      if (kind === "employee-edit") {
+        method = "PATCH";
+        url = "/ops/employees/" + row!.id;
+        body = {
+          name: form.name,
+          job_title: form.job_title || "Staff",
+          phone: form.phone || null,
+          payment_basis: form.payment_basis || "monthly",
+          rate: String(form.rate ?? "0.00"),
+          active: form.active !== "false",
         };
       }
       if (kind === "payment")
         url = "/simple/deliveries/" + row!.id + "/payment";
-      await api(url, "POST", body);
+      await api(url, method, body);
       if (kind === "stock" && Number(body.quantity) > 0 && Number(body.total_cost) > 0) {
         savePriceMemory(
           "buy",
@@ -2338,11 +2498,12 @@ function SimpleForm({
   };
   const title = (
     {
-      stock: "Add stock",
+      stock: "Add supplies / other stock",
       delivery: "Record delivery",
       expense: "Add expense",
       salary: "Pay salary",
       employee: "Add employee",
+      "employee-edit": "Edit employee",
       payment: "Record payment",
     } as Row
   )[kind];
@@ -2355,14 +2516,16 @@ function SimpleForm({
               (
                 {
                   stock:
-                    "Record incoming skins or materials and assign a purchase cost.",
+                    "Record non-skin warehouse supplies (e.g. salt, bags, chemicals) or single stock entries.",
                   delivery:
                     "Record outgoing skins for shipment/export and optional customer sale pricing.",
                   expense:
-                    "Track operational spending by expense type in the selected warehouse.",
+                    "Track operational spending (paid or on credit) in the selected warehouse.",
                   salary:
-                    "Record monthly salary accrual, wage payment, or employee advance.",
+                    "Record monthly salary accrual, wage payment, advance, or advance deduction.",
                   employee: "Register a worker or driver in this warehouse.",
+                  "employee-edit":
+                    "Update worker role, pay basis, rate, phone, or active status.",
                   payment: "Record customer payment received against this sale.",
                 } as Record<string, string>
               )[kind]
@@ -2518,47 +2681,93 @@ function DailyPickupModal({
   );
   const [pickupDate, setPickupDate] = useState(today());
   const [supplierId, setSupplierId] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState<"paid" | "unpaid">("paid");
+  const [paymentStatus, setPaymentStatus] = useState<"paid" | "partial" | "unpaid">(
+    "paid",
+  );
   const [fundingAccountId, setFundingAccountId] = useState(
     String(options.funding_accounts?.[0]?.id ?? ""),
   );
+  const [paidAmount, setPaidAmount] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [dueOn, setDueOn] = useState(today());
-  const [lines, setLines] = useState<
-    Record<string, { quantity: string; unitPrice: string }>
-  >(() =>
-    Object.fromEntries(
-      SKIN_CATEGORIES.map((skin) => [
-        skin,
-        { quantity: "", unitPrice: priceMem[skin.toLowerCase()] ?? "" },
-      ]),
-    ),
+  type PickupLine = {
+    id: string;
+    skin: string;
+    quantity: string;
+    unitPrice: string;
+    note: string;
+    primary?: boolean;
+  };
+  const [lines, setLines] = useState<PickupLine[]>(() =>
+    SKIN_CATEGORIES.map((skin) => ({
+      id: makeUuid(),
+      skin,
+      quantity: "",
+      unitPrice: priceMem[skin.toLowerCase()] ?? "",
+      note: "",
+      primary: true,
+    })),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [key] = useState(makeUuid);
 
   const updateLine = (
-    skin: string,
-    fieldKey: "quantity" | "unitPrice",
+    idx: number,
+    fieldKey: "skin" | "quantity" | "unitPrice" | "note",
     val: string,
   ) => {
-    setLines((prev) => ({
-      ...prev,
-      [skin]: { ...prev[skin], [fieldKey]: val },
-    }));
+    setLines((prev) =>
+      prev.map((line, i) => {
+        if (i !== idx) return line;
+        const next = { ...line, [fieldKey]: val };
+        if (fieldKey === "skin" && !next.unitPrice) {
+          next.unitPrice = priceMem[val.trim().toLowerCase()] ?? "";
+        }
+        return next;
+      }),
+    );
   };
-  const lineTotal = (skin: string) => {
-    const q = Number(lines[skin]?.quantity || 0);
-    const p = Number(lines[skin]?.unitPrice || 0);
+  const splitLine = (idx: number) => {
+    setLines((prev) => {
+      const target = prev[idx];
+      const copy: PickupLine = {
+        id: makeUuid(),
+        skin: target.skin,
+        quantity: "",
+        unitPrice: "",
+        note: "",
+        primary: false,
+      };
+      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
+    });
+  };
+  const addLine = () => {
+    setLines((prev) => [
+      ...prev,
+      {
+        id: makeUuid(),
+        skin: "Goat",
+        quantity: "",
+        unitPrice: priceMem.goat ?? "",
+        note: "",
+        primary: false,
+      },
+    ]);
+  };
+  const removeLine = (idx: number) => {
+    setLines((prev) => prev.filter((_, i) => i !== idx));
+  };
+  const lineTotal = (line: PickupLine) => {
+    const q = Number(line.quantity || 0);
+    const p = Number(line.unitPrice || 0);
     return q > 0 && p > 0 ? (q * p).toFixed(2) : "0.00";
   };
-  const grandTotal = SKIN_CATEGORIES.reduce(
-    (acc, skin) => acc + Number(lineTotal(skin)),
-    0,
-  ).toFixed(2);
-  const totalPieces = SKIN_CATEGORIES.reduce(
-    (acc, skin) => acc + Number(lines[skin]?.quantity || 0),
+  const grandTotal = lines
+    .reduce((acc, line) => acc + Number(lineTotal(line)), 0)
+    .toFixed(2);
+  const totalPieces = lines.reduce(
+    (acc, line) => acc + Number(line.quantity || 0),
     0,
   );
 
@@ -2587,13 +2796,14 @@ function DailyPickupModal({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const items = SKIN_CATEGORIES.filter(
-      (skin) => Number(lines[skin]?.quantity || 0) > 0,
-    ).map((skin) => ({
-      name: skin,
+    const activeLines = lines.filter((line) => Number(line.quantity || 0) > 0);
+    const items = activeLines.map((line) => ({
+      name: line.skin,
       unit: "piece",
-      quantity: String(lines[skin].quantity),
-      total_cost: can("finance.post") ? lineTotal(skin) : "0.00",
+      quantity: String(line.quantity),
+      ...(line.unitPrice ? { unit_price: Number(line.unitPrice).toFixed(2) } : {}),
+      total_cost: can("finance.post") ? lineTotal(line) : "0.00",
+      ...(line.note.trim() ? { note: line.note.trim() } : {}),
     }));
     if (!supplierId) {
       setError("Select a facility / slaughterhouse.");
@@ -2602,6 +2812,23 @@ function DailyPickupModal({
     if (!items.length) {
       setError("Enter collected pieces for at least one skin category.");
       return;
+    }
+    let resolvedPaidAmount: string | null = null;
+    if (can("finance.post")) {
+      if (paymentStatus === "paid") resolvedPaidAmount = grandTotal;
+      else if (paymentStatus === "unpaid") resolvedPaidAmount = "0.00";
+      else {
+        const numPaid = Number(paidAmount || 0);
+        if (!(numPaid > 0) || numPaid > Number(grandTotal)) {
+          setError("Enter an initial paid amount between 0.01 and the total pickup cost.");
+          return;
+        }
+        resolvedPaidAmount = numPaid.toFixed(2);
+      }
+      if (Number(resolvedPaidAmount) > 0 && !fundingAccountId) {
+        setError("Select cash or bank account.");
+        return;
+      }
     }
     setBusy(true);
     setError("");
@@ -2612,19 +2839,20 @@ function DailyPickupModal({
         date: pickupDate,
         supplier_id: Number(supplierId),
         invoice_reference: invoiceRef.trim() || null,
-        due_on: paymentStatus === "unpaid" ? dueOn : null,
+        due_on: paymentStatus !== "paid" ? dueOn : null,
+        paid_amount: resolvedPaidAmount,
         funding_account_id:
-          can("finance.post") && paymentStatus === "paid" && fundingAccountId
+          can("finance.post") &&
+          paymentStatus !== "unpaid" &&
+          fundingAccountId &&
+          Number(resolvedPaidAmount ?? 0) > 0
             ? Number(fundingAccountId)
             : null,
         items,
       });
-      for (const skin of SKIN_CATEGORIES) {
-        if (
-          Number(lines[skin]?.quantity || 0) > 0 &&
-          Number(lines[skin]?.unitPrice || 0) > 0
-        ) {
-          savePriceMemory("buy", skin, lines[skin].unitPrice);
+      for (const line of activeLines) {
+        if (Number(line.unitPrice || 0) > 0) {
+          savePriceMemory("buy", line.skin, line.unitPrice);
         }
       }
       saved();
@@ -2639,6 +2867,10 @@ function DailyPickupModal({
     <Modal title="Daily facility pickup" onClose={close}>
       <form onSubmit={submit}>
         <div className="modal-body">
+          <p className="modal-subtitle">
+            Record skins collected from a slaughterhouse under one pickup reference.
+            Use Split to record different prices for the same skin category.
+          </p>
           <div className="form-grid">
             {context.is_super_admin && (
               <FieldInput
@@ -2677,6 +2909,16 @@ function DailyPickupModal({
               value={supplierId}
               onChange={setSupplierId}
             />
+            <FieldInput
+              field={{
+                key: "invoice_reference",
+                label: "Receipt / supplier invoice ref",
+                type: "text",
+                required: false,
+              }}
+              value={invoiceRef}
+              onChange={setInvoiceRef}
+            />
             {can("finance.post") && (
               <>
                 <FieldInput
@@ -2686,16 +2928,35 @@ function DailyPickupModal({
                     type: "select",
                     required: true,
                     options: [
-                      { value: "paid", label: "Paid now" },
+                      { value: "paid", label: "Paid in full" },
+                      { value: "partial", label: "Partial payment" },
                       { value: "unpaid", label: "Unpaid / on credit" },
                     ],
                   }}
                   value={paymentStatus}
                   onChange={(v) =>
-                    setPaymentStatus(v === "unpaid" ? "unpaid" : "paid")
+                    setPaymentStatus(
+                      v === "unpaid"
+                        ? "unpaid"
+                        : v === "partial"
+                          ? "partial"
+                          : "paid",
+                    )
                   }
                 />
-                {paymentStatus === "paid" ? (
+                {paymentStatus === "partial" && (
+                  <FieldInput
+                    field={{
+                      key: "paid_amount",
+                      label: "Amount paid now AED",
+                      type: "money",
+                      required: true,
+                    }}
+                    value={paidAmount}
+                    onChange={setPaidAmount}
+                  />
+                )}
+                {paymentStatus !== "unpaid" && (
                   <FieldInput
                     field={{
                       key: "funding_account_id",
@@ -2710,29 +2971,18 @@ function DailyPickupModal({
                     value={fundingAccountId}
                     onChange={setFundingAccountId}
                   />
-                ) : (
-                  <>
-                    <FieldInput
-                      field={{
-                        key: "invoice_reference",
-                        label: "Supplier invoice reference",
-                        type: "text",
-                        required: true,
-                      }}
-                      value={invoiceRef}
-                      onChange={setInvoiceRef}
-                    />
-                    <FieldInput
-                      field={{
-                        key: "due_on",
-                        label: "Payment due date",
-                        type: "date",
-                        required: true,
-                      }}
-                      value={dueOn}
-                      onChange={setDueOn}
-                    />
-                  </>
+                )}
+                {paymentStatus !== "paid" && (
+                  <FieldInput
+                    field={{
+                      key: "due_on",
+                      label: "Payment due date",
+                      type: "date",
+                      required: true,
+                    }}
+                    value={dueOn}
+                    onChange={setDueOn}
+                  />
                 )}
               </>
             )}
@@ -2771,52 +3021,127 @@ function DailyPickupModal({
                 <tr>
                   <th>Skin category</th>
                   <th>Pieces</th>
-                  {can("finance.post") && <th>Purchase price / pc (AED)</th>}
+                  {can("finance.post") && <th>Buy price / pc (AED)</th>}
+                  <th>Grade / note</th>
                   {can("finance.post") && <th>Line total AED</th>}
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {SKIN_CATEGORIES.map((skin) => (
-                  <tr key={skin}>
-                    <td>
-                      <strong>{skin}</strong>
-                    </td>
-                    <td>
-                      <input
-                        aria-label={`${skin} pieces`}
-                        type="number"
-                        step="1"
-                        min="0"
-                        placeholder="0"
-                        value={lines[skin]?.quantity ?? ""}
-                        onChange={(e) =>
-                          updateLine(skin, "quantity", e.target.value)
-                        }
-                      />
-                    </td>
-                    {can("finance.post") && (
+                {lines.map((line, idx) => {
+                  const firstIndexForSkin = lines.findIndex(
+                    (l) => l.skin === line.skin,
+                  );
+                  const isFirstOfSkin = idx === firstIndexForSkin;
+                  return (
+                    <tr key={line.id}>
+                      <td>
+                        {line.primary ? (
+                          <strong>{line.skin}</strong>
+                        ) : (
+                          <select
+                            aria-label={`Skin category line ${idx + 1}`}
+                            value={line.skin}
+                            onChange={(e) =>
+                              updateLine(idx, "skin", e.target.value)
+                            }
+                          >
+                            {SKIN_CATEGORIES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
                       <td>
                         <input
-                          aria-label={`${skin} purchase price`}
+                          aria-label={
+                            isFirstOfSkin
+                              ? `${line.skin} pieces`
+                              : `${line.skin} pieces line ${idx + 1}`
+                          }
                           type="number"
-                          step="0.01"
+                          step="1"
                           min="0"
-                          placeholder="0.00"
-                          value={lines[skin]?.unitPrice ?? ""}
+                          placeholder="0"
+                          value={line.quantity}
                           onChange={(e) =>
-                            updateLine(skin, "unitPrice", e.target.value)
+                            updateLine(idx, "quantity", e.target.value)
                           }
                         />
                       </td>
-                    )}
-                    {can("finance.post") && <td>{money(lineTotal(skin))}</td>}
-                  </tr>
-                ))}
+                      {can("finance.post") && (
+                        <td>
+                          <input
+                            aria-label={
+                              isFirstOfSkin
+                                ? `${line.skin} purchase price`
+                                : `${line.skin} purchase price line ${idx + 1}`
+                            }
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="0.00"
+                            value={line.unitPrice}
+                            onChange={(e) =>
+                              updateLine(idx, "unitPrice", e.target.value)
+                            }
+                          />
+                        </td>
+                      )}
+                      <td>
+                        <input
+                          aria-label={`${line.skin} note line ${idx + 1}`}
+                          type="text"
+                          placeholder="Optional"
+                          value={line.note}
+                          onChange={(e) =>
+                            updateLine(idx, "note", e.target.value)
+                          }
+                        />
+                      </td>
+                      {can("finance.post") && <td>{money(lineTotal(line))}</td>}
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            title={`Split ${line.skin} at another price`}
+                            onClick={() => splitLine(idx)}
+                          >
+                            <Plus size={12} /> Split
+                          </button>
+                          {!line.primary && (
+                            <button
+                              type="button"
+                              className="mini-btn danger"
+                              aria-label="Remove line"
+                              onClick={() => removeLine(idx)}
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+            <div className="pickup-table-actions">
+              <button type="button" className="mini-btn" onClick={addLine}>
+                <Plus size={13} /> Add another price line
+              </button>
+              <span className="muted">
+                Tip: click Split on any row to add a second price for that skin.
+              </span>
+            </div>
             <div className="pickup-total">
               <span>Total picked up: {totalPieces} pieces</span>
-              {can("finance.post") && <span>Total cost: AED {money(grandTotal)}</span>}
+              {can("finance.post") && (
+                <span>Total cost: AED {money(grandTotal)}</span>
+              )}
             </div>
           </div>
           {error && (
@@ -2831,6 +3156,568 @@ function DailyPickupModal({
           </Button>
           <Button type="submit" disabled={busy}>
             {busy ? "Saving…" : "Save pickup"}
+          </Button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
+function DailyDeliveryModal({
+  row,
+  context,
+  warehouse,
+  options,
+  stock,
+  close,
+  saved,
+}: {
+  row?: Row;
+  context: Context;
+  warehouse: string;
+  options: Row;
+  stock: Row[];
+  close: () => void;
+  saved: () => void;
+}) {
+  const can = (p: string) => context.permissions.includes(p);
+  const sellMem = loadPriceMemory().sell;
+  const [customers, setCustomers] = useState<Row[]>(options.customers ?? []);
+  const [newCustomerOpen, setNewCustomerOpen] = useState(false);
+  const [partnerName, setPartnerName] = useState("");
+  const [partnerCountry, setPartnerCountry] = useState("");
+  const [partnerBusy, setPartnerBusy] = useState(false);
+
+  const [warehouseId, setWarehouseId] = useState(
+    String(row?.warehouse_id ?? warehouse ?? context.warehouses[0]?.id ?? ""),
+  );
+  const [deliveryDate, setDeliveryDate] = useState(today());
+  const [customerId, setCustomerId] = useState("");
+  const [destination, setDestination] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState<"yes" | "partial" | "no">(
+    "yes",
+  );
+  const [paidAmount, setPaidAmount] = useState("");
+  const [fundingAccountId, setFundingAccountId] = useState(
+    String(options.funding_accounts?.[0]?.id ?? ""),
+  );
+
+  type DeliveryLine = {
+    id: string;
+    stock_key: string;
+    quantity: string;
+    weight_kg: string;
+    unitPrice: string;
+    note: string;
+  };
+  const initialPrice = row?.name
+    ? sellMem[String(row.name).trim().toLowerCase()] ?? ""
+    : "";
+  const [lines, setLines] = useState<DeliveryLine[]>([
+    {
+      id: makeUuid(),
+      stock_key: row?.key ?? "",
+      quantity: "",
+      weight_kg: "",
+      unitPrice: initialPrice,
+      note: "",
+    },
+  ]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [key] = useState(makeUuid);
+
+  const stockChoices = stock.filter(
+    (s) => s.warehouse_id === Number(warehouseId) && Number(s.available) > 0,
+  );
+
+  const updateLine = (
+    idx: number,
+    fieldKey: keyof DeliveryLine,
+    val: string,
+  ) => {
+    setLines((prev) =>
+      prev.map((line, i) => {
+        if (i !== idx) return line;
+        const next = { ...line, [fieldKey]: val };
+        if (fieldKey === "stock_key") {
+          const item = stockChoices.find((s) => s.key === val);
+          const mem = item
+            ? sellMem[String(item.name).trim().toLowerCase()] ?? ""
+            : "";
+          if (mem) next.unitPrice = mem;
+          if (
+            item?.key.startsWith("batch:") &&
+            Number(item.on_hand) > 0 &&
+            Number(next.quantity) > 0
+          ) {
+            next.weight_kg = (
+              (Number(item.weight_kg) * Number(next.quantity)) /
+              Number(item.on_hand)
+            ).toFixed(3);
+          } else {
+            next.weight_kg = "";
+          }
+        }
+        if (fieldKey === "quantity") {
+          const item = stockChoices.find((s) => s.key === next.stock_key);
+          if (
+            item?.key.startsWith("batch:") &&
+            Number(item.on_hand) > 0 &&
+            Number(val) > 0
+          ) {
+            next.weight_kg = (
+              (Number(item.weight_kg) * Number(val)) /
+              Number(item.on_hand)
+            ).toFixed(3);
+          } else if (item?.key.startsWith("batch:")) {
+            next.weight_kg = "";
+          }
+        }
+        return next;
+      }),
+    );
+  };
+
+  const lineSale = (line: DeliveryLine) => {
+    const q = Number(line.quantity || 0);
+    const p = Number(line.unitPrice || 0);
+    return q > 0 && p > 0 ? (q * p).toFixed(2) : "0.00";
+  };
+  const grandSale = lines
+    .reduce((acc, line) => acc + Number(lineSale(line)), 0)
+    .toFixed(2);
+  const totalQty = lines.reduce(
+    (acc, line) => acc + Number(line.quantity || 0),
+    0,
+  );
+
+  const addCustomer = async () => {
+    if (!partnerName.trim() || !partnerCountry.trim()) {
+      setError("Enter customer name and country.");
+      return;
+    }
+    setPartnerBusy(true);
+    setError("");
+    try {
+      const r = await api("/records/customers", "POST", {
+        name: partnerName.trim(),
+        country: partnerCountry.trim(),
+        active: true,
+      });
+      setCustomers((c) => [...c, { id: r.id, name: partnerName.trim() }]);
+      setCustomerId(String(r.id));
+      setNewCustomerOpen(false);
+      setPartnerName("");
+      setPartnerCountry("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPartnerBusy(false);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const activeLines = lines.filter(
+      (line) => line.stock_key && Number(line.quantity || 0) > 0,
+    );
+    if (!activeLines.length) {
+      setError("Select a stock item and enter quantity delivered.");
+      return;
+    }
+    if (!destination.trim()) {
+      setError("Enter a delivery destination.");
+      return;
+    }
+    if (can("finance.post") && Number(grandSale) > 0 && !customerId) {
+      setError("Select a customer for priced sales.");
+      return;
+    }
+    let resolvedPaidAmount: string | null = null;
+    if (can("finance.post")) {
+      if (paymentStatus === "yes") resolvedPaidAmount = grandSale;
+      else if (paymentStatus === "no") resolvedPaidAmount = "0.00";
+      else {
+        const numPaid = Number(paidAmount || 0);
+        if (!(numPaid > 0) || numPaid > Number(grandSale)) {
+          setError("Enter a payment received amount between 0.01 and the total sale.");
+          return;
+        }
+        resolvedPaidAmount = numPaid.toFixed(2);
+      }
+      if (Number(resolvedPaidAmount) > 0 && !fundingAccountId) {
+        setError("Select cash or bank account.");
+        return;
+      }
+    }
+
+    setBusy(true);
+    setError("");
+    try {
+      await api("/simple/deliveries", "POST", {
+        idempotency_key: key,
+        warehouse_id: Number(warehouseId),
+        date: deliveryDate,
+        customer_id: customerId ? Number(customerId) : null,
+        destination: destination.trim(),
+        paid: paymentStatus !== "no",
+        paid_amount: resolvedPaidAmount,
+        funding_account_id:
+          can("finance.post") &&
+          paymentStatus !== "no" &&
+          Number(resolvedPaidAmount ?? 0) > 0 &&
+          fundingAccountId
+            ? Number(fundingAccountId)
+            : null,
+        items: activeLines.map((line) => ({
+          stock_key: line.stock_key,
+          quantity: String(line.quantity),
+          ...(line.stock_key.startsWith("batch:") && line.weight_kg
+            ? { weight_kg: String(line.weight_kg) }
+            : {}),
+          ...(can("finance.post") && line.unitPrice
+            ? {
+                unit_sale_price: Number(line.unitPrice).toFixed(2),
+                sale_amount: lineSale(line),
+              }
+            : { sale_amount: "0.00" }),
+          ...(line.note.trim() ? { note: line.note.trim() } : {}),
+        })),
+      });
+      for (const line of activeLines) {
+        const item = stockChoices.find((s) => s.key === line.stock_key);
+        if (item && Number(line.unitPrice || 0) > 0) {
+          savePriceMemory("sell", String(item.name ?? ""), line.unitPrice);
+        }
+      }
+      saved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Record delivery / export" onClose={close}>
+      <form onSubmit={submit}>
+        <div className="modal-body">
+          <p className="modal-subtitle">
+            Ship one or multiple skin categories in a single delivery with
+            separate export prices and flexible payment.
+          </p>
+          <div className="form-grid">
+            {context.is_super_admin && (
+              <FieldInput
+                field={{
+                  key: "warehouse_id",
+                  label: "Warehouse",
+                  type: "select",
+                  required: true,
+                  options: context.warehouses.map((w) => ({
+                    value: w.id,
+                    label: w.name,
+                  })),
+                }}
+                value={warehouseId}
+                onChange={(v) => {
+                  setWarehouseId(v);
+                  setLines([
+                    {
+                      id: makeUuid(),
+                      stock_key: "",
+                      quantity: "",
+                      weight_kg: "",
+                      unitPrice: "",
+                      note: "",
+                    },
+                  ]);
+                }}
+              />
+            )}
+            <FieldInput
+              field={{
+                key: "date",
+                label: "Date",
+                type: "date",
+                required: true,
+              }}
+              value={deliveryDate}
+              onChange={setDeliveryDate}
+            />
+            <FieldInput
+              field={{
+                key: "customer_id",
+                label: "Customer",
+                type: "select",
+                required: Number(grandSale) > 0,
+                options: customers.map((c) => ({ value: c.id, label: c.name })),
+              }}
+              value={customerId}
+              onChange={setCustomerId}
+            />
+            <FieldInput
+              field={{
+                key: "destination",
+                label: "Delivered to / destination",
+                type: "text",
+                required: true,
+              }}
+              value={destination}
+              onChange={setDestination}
+            />
+            {can("finance.post") && (
+              <>
+                <FieldInput
+                  field={{
+                    key: "paid",
+                    label: "Payment received?",
+                    type: "select",
+                    required: true,
+                    options: [
+                      { value: "yes", label: "Yes (Paid in full)" },
+                      { value: "partial", label: "Partial payment" },
+                      { value: "no", label: "Not yet (On credit)" },
+                    ],
+                  }}
+                  value={paymentStatus}
+                  onChange={(v) =>
+                    setPaymentStatus(
+                      v === "no" ? "no" : v === "partial" ? "partial" : "yes",
+                    )
+                  }
+                />
+                {paymentStatus === "partial" && (
+                  <FieldInput
+                    field={{
+                      key: "paid_amount",
+                      label: "Amount received now AED",
+                      type: "money",
+                      required: true,
+                    }}
+                    value={paidAmount}
+                    onChange={setPaidAmount}
+                  />
+                )}
+                {paymentStatus !== "no" && Number(grandSale) > 0 && (
+                  <FieldInput
+                    field={{
+                      key: "funding_account_id",
+                      label: "Paid into",
+                      type: "select",
+                      required: true,
+                      options: (options.funding_accounts ?? []).map((a: Row) => ({
+                        value: a.id,
+                        label: a.name,
+                      })),
+                    }}
+                    value={fundingAccountId}
+                    onChange={setFundingAccountId}
+                  />
+                )}
+              </>
+            )}
+          </div>
+          {(can("masters.create") || can("masters.manage")) && (
+            <div className="inline-partner">
+              {!newCustomerOpen ? (
+                <Button secondary onClick={() => setNewCustomerOpen(true)}>
+                  Add customer
+                </Button>
+              ) : (
+                <>
+                  <h3>New customer</h3>
+                  <label>
+                    Partner name
+                    <input
+                      aria-label="Partner name"
+                      value={partnerName}
+                      onChange={(e) => setPartnerName(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Customer country
+                    <input
+                      aria-label="Customer country"
+                      value={partnerCountry}
+                      onChange={(e) => setPartnerCountry(e.target.value)}
+                    />
+                  </label>
+                  <div className="row-actions">
+                    <Button secondary onClick={() => setNewCustomerOpen(false)}>
+                      Close
+                    </Button>
+                    <Button disabled={partnerBusy} onClick={addCustomer}>
+                      {partnerBusy ? "Adding…" : "Add & select"}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <div className="pickup-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Stock item</th>
+                  <th>Qty</th>
+                  {can("finance.post") && <th>Sale price / pc (AED)</th>}
+                  <th>Grade / note</th>
+                  {can("finance.post") && <th>Line total AED</th>}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((line, idx) => {
+                  const sel = stockChoices.find((s) => s.key === line.stock_key);
+                  return (
+                    <tr key={line.id}>
+                      <td>
+                        <select
+                          aria-label={
+                            idx === 0 ? "Stock item" : `Stock item ${idx + 1}`
+                          }
+                          value={line.stock_key}
+                          onChange={(e) =>
+                            updateLine(idx, "stock_key", e.target.value)
+                          }
+                        >
+                          <option value="">Choose stock…</option>
+                          {stockChoices.map((s) => (
+                            <option key={s.key} value={s.key}>
+                              {s.name} · {number(s.available)}{" "}
+                              {unit(s.unit, s.available)}
+                            </option>
+                          ))}
+                        </select>
+                        {sel?.key.startsWith("batch:") && (
+                          <input
+                            aria-label="Delivered weight kg"
+                            type="number"
+                            step="0.001"
+                            min="0"
+                            placeholder="Weight kg"
+                            value={line.weight_kg}
+                            onChange={(e) =>
+                              updateLine(idx, "weight_kg", e.target.value)
+                            }
+                            style={{ marginTop: 6 }}
+                          />
+                        )}
+                      </td>
+                      <td>
+                        <input
+                          aria-label={
+                            idx === 0
+                              ? "Quantity delivered"
+                              : `Quantity delivered ${idx + 1}`
+                          }
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="0"
+                          value={line.quantity}
+                          onChange={(e) =>
+                            updateLine(idx, "quantity", e.target.value)
+                          }
+                        />
+                      </td>
+                      {can("finance.post") && (
+                        <td>
+                          <input
+                            aria-label={
+                              idx === 0
+                                ? "Sale price / piece (AED)"
+                                : `Sale price / piece (AED) ${idx + 1}`
+                            }
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="0.00"
+                            value={line.unitPrice}
+                            onChange={(e) =>
+                              updateLine(idx, "unitPrice", e.target.value)
+                            }
+                          />
+                        </td>
+                      )}
+                      <td>
+                        <input
+                          aria-label={`Delivery note ${idx + 1}`}
+                          type="text"
+                          placeholder="Optional"
+                          value={line.note}
+                          onChange={(e) =>
+                            updateLine(idx, "note", e.target.value)
+                          }
+                        />
+                      </td>
+                      {can("finance.post") && <td>{money(lineSale(line))}</td>}
+                      <td>
+                        {lines.length > 1 && (
+                          <button
+                            type="button"
+                            className="mini-btn danger"
+                            aria-label="Remove delivery line"
+                            onClick={() =>
+                              setLines((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="pickup-table-actions">
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() =>
+                  setLines((prev) => [
+                    ...prev,
+                    {
+                      id: makeUuid(),
+                      stock_key: "",
+                      quantity: "",
+                      weight_kg: "",
+                      unitPrice: "",
+                      note: "",
+                    },
+                  ])
+                }
+              >
+                <Plus size={13} /> Add another item
+              </button>
+              <span className="muted">
+                You can add multiple skin types or price tiers to one shipment.
+              </span>
+            </div>
+            <div className="pickup-total">
+              <span>Total quantity: {number(totalQty)}</span>
+              {can("finance.post") && (
+                <span>Total sale: AED {money(grandSale)}</span>
+              )}
+            </div>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <footer>
+          <Button secondary onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
           </Button>
         </footer>
       </form>

@@ -647,9 +647,10 @@ export default function App() {
       ],
     },
   ];
-  const groups = workspaceMode === "full" ? fullGroups : simpleGroups;
+  const effectiveMode = context.is_super_admin ? workspaceMode : "simple";
+  const groups = effectiveMode === "full" ? fullGroups : simpleGroups;
   const activeTitle =
-    (workspaceMode === "simple" || page.startsWith("simple-")
+    (effectiveMode === "simple" || page.startsWith("simple-")
       ? simpleTitles[page]
       : null) ||
     (page.startsWith("control-")
@@ -714,24 +715,17 @@ export default function App() {
           </div>
           <ShieldCheck size={15} />
         </div>
-        <div className="mode-switch" role="group" aria-label="Workspace mode">
-          <button
-            type="button"
-            className={workspaceMode === "simple" ? "active" : ""}
-            aria-pressed={workspaceMode === "simple"}
-            onClick={() => switchMode("simple")}
-          >
-            Simple
-          </button>
-          <button
-            type="button"
-            className={workspaceMode === "full" ? "active" : ""}
-            aria-pressed={workspaceMode === "full"}
-            onClick={() => switchMode("full")}
-          >
-            Full ERP
-          </button>
-        </div>
+        {context.is_super_admin && effectiveMode === "full" && (
+          <div className="mode-back-wrap">
+            <button
+              type="button"
+              className="mode-back-btn"
+              onClick={() => switchMode("simple")}
+            >
+              Back to Simple mode
+            </button>
+          </div>
+        )}
         <nav>
           {groups.map((group) => {
             const visible = group.items.filter((item) =>
@@ -779,10 +773,10 @@ export default function App() {
         <div className="sidebar-bottom">
           <div className="foundation-badge">
             <span className="live-dot" />{" "}
-            {workspaceMode === "full" ? "Full ERP" : "Daily records"}
+            {effectiveMode === "full" ? "Full ERP" : "Daily records"}
           </div>
           <p>
-            {workspaceMode === "full"
+            {effectiveMode === "full"
               ? "Operations · Finance · Control"
               : "Expenses · Stock · Salaries"}
           </p>
@@ -848,7 +842,7 @@ export default function App() {
                 {context.warehouses[0]?.name ?? "Warehouse"}
               </span>
             )}
-            {workspaceMode === "full" && (
+            {effectiveMode === "full" && (
               <WorkspaceTools
                 revision={revision}
                 context={context}
@@ -867,7 +861,7 @@ export default function App() {
           </div>
         </header>
         <main className="content" id="main-content" key={page + searchTerm}>
-          {(workspaceMode === "simple" && page === "dashboard") ||
+          {(effectiveMode === "simple" && page === "dashboard") ||
           page.startsWith("simple-") ? (
             <SimpleWorkspace
               page={page}
@@ -876,7 +870,9 @@ export default function App() {
               revision={revision}
               changed={success}
               navigate={navigate}
-              onOpenFullWorkspace={() => switchMode("full")}
+              onOpenFullWorkspace={
+                context.is_super_admin ? () => switchMode("full") : undefined
+              }
             />
           ) : page.startsWith("control-") ? (
             <Controls
@@ -935,7 +931,7 @@ export default function App() {
           )}
         </main>
         <nav className="mobile-bottom-nav" aria-label="Quick navigation">
-          {(workspaceMode === "full"
+          {(effectiveMode === "full"
             ? [
                 ["dashboard", "Home", LayoutDashboard, "dashboard.view"],
                 ["ops-trips", "Trips", Truck, "operations.view"],

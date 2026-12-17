@@ -56,24 +56,108 @@ trait DailyAccounts
     {
         $ops = $this->ops($r, 'finance.view');
         $this->dates($r);
-        $q = DB::table('simple_purchases as p')->join('material_lots as l', 'l.id', '=', 'p.lot_id')->join('material_items as i', 'i.id', '=', 'l.material_id')->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')->leftJoin('suppliers as s', 's.id', '=', 'l.supplier_id')->where('p.company_id', $r->user()->company_id)->whereIn('p.warehouse_id', $this->warehouses($r))->select('p.*', 'l.date', 'l.reference', 's.name as supplier', 'i.name', 'i.unit', 'w.name as warehouse');
-        $rows = $this->inDates($q, $r, 'l.date')->orderByDesc('l.date')->orderByDesc('p.id')->get();
-        $lotIds = $rows->pluck('lot_id')->all();
+        $q = DB::table('simple_purchases as p')
+            ->join('material_lots as l', 'l.id', '=', 'p.lot_id')
+            ->join('material_items as i', 'i.id', '=', 'l.material_id')
+            ->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')
+            ->leftJoin('suppliers as s', 's.id', '=', 'l.supplier_id')
+            ->leftJoin('accounts as fa', 'fa.id', '=', 'p.funding_account_id')
+            ->where('p.company_id', $r->user()->company_id)
+            ->whereIn('p.warehouse_id', $this->warehouses($r))
+            ->select('p.*', 'l.date', 'l.reference', 'l.supplier_id', 's.name as supplier', 'i.name', 'i.unit', 'w.name as warehouse', 'fa.name as funding_account');
+        $rawRows = $this->inDates($q, $r, 'l.date')->orderByDesc('l.date')->orderByDesc('p.id')->get();
+        $lotIds = $rawRows->pluck('lot_id')->all();
         $qtyMap = $lotIds ? DB::table('material_movements')->whereIn('lot_id', $lotIds)->where('reason', 'purchase')->selectRaw('lot_id, COALESCE(SUM(quantity),0) as quantity')->groupBy('lot_id')->get()->keyBy('lot_id') : collect();
-        foreach ($rows as $p) {
-            $p->cancelled = $this->cancelled('purchase', $p->id);
+        $purchaseIds = $rawRows->pluck('id')->all();
+        $cancelledIds = $purchaseIds ? DB::table('simple_events')->where('source_type', 'purchase')->where('kind', 'cancel')->whereIn('source_id', $purchaseIds)->pluck('source_id')->all() : [];
+        $cancelledLookup = array_flip($cancelledIds);
+
+        $invoiceIds = $rawRows->pluck('supplier_invoice_id')->filter()->unique()->values()->all();
+        $cancelledPayIds = DB::table('simple_events')->where('source_type', 'supplier-payment')->where('kind', 'cancel')->select('source_id');
+        $invoicePayAccounts = $invoiceIds ? DB::table('supplier_payments as sp')
+            ->join('accounts as a', 'a.id', '=', 'sp.funding_account_id')
+            ->whereIn('sp.invoice_id', $invoiceIds)
+            ->whereNotIn('sp.id', $cancelledPayIds)
+            ->orderByDesc('sp.id')
+            ->select('sp.invoice_id', 'a.name as account')
+            ->get()
+            ->groupBy('invoice_id') : collect();
+
+        $groups = [];
+        foreach ($rawRows as $p) {
+            $groupKey = $p->pickup_reference ? 'pkp:'.$p->pickup_reference : 'lot:'.$p->id;
             $qty = bcadd((string) ($qtyMap->get($p->lot_id)?->quantity ?? '0'), '0', 3);
-            $p->quantity = $qty;
-            $p->unit_price = bccomp($qty, '0', 3) > 0 ? bcdiv((string) $p->amount, $qty, 2) : '0.00';
+            $unitPrice = $p->unit_price !== null ? Decimal::money((string) $p->unit_price) : (bccomp($qty, '0', 3) > 0 ? bcdiv((string) $p->amount, $qty, 2) : '0.00');
+            $isCancelled = isset($cancelledLookup[$p->id]);
+            $itemEntry = [
+                'id' => $p->id,
+                'lot_id' => $p->lot_id,
+                'reference' => $p->reference,
+                'name' => $p->name,
+                'unit' => $p->unit,
+                'quantity' => $qty,
+                'unit_price' => $unitPrice,
+                'amount' => Decimal::money((string) $p->amount),
+                'note' => $p->line_note,
+                'cancelled' => $isCancelled,
+            ];
+            if (! isset($groups[$groupKey])) {
+                $groups[$groupKey] = [
+                    'row' => $p,
+                    'items' => [$itemEntry],
+                    'all_cancelled' => $isCancelled,
+                ];
+            } else {
+                $groups[$groupKey]['items'][] = $itemEntry;
+                $groups[$groupKey]['all_cancelled'] = $groups[$groupKey]['all_cancelled'] && $isCancelled;
+                if ($p->id < $groups[$groupKey]['row']->id) {
+                    $groups[$groupKey]['row'] = $p;
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($groups as $g) {
+            $p = clone $g['row'];
+            $items = array_reverse($g['items']);
+            $p->items = $items;
+            $p->is_pickup = (bool) $p->pickup_reference;
+            $p->reference = $p->pickup_reference ?: $p->reference;
+            $p->cancelled = $g['all_cancelled'];
+            $p->amount = Decimal::sum(array_column($items, 'amount'));
+            $units = array_values(array_unique(array_column($items, 'unit')));
+            $sameUnit = count($units) === 1;
+            $p->unit = $sameUnit ? $units[0] : 'item';
+            $totalQty = $sameUnit ? Decimal::sum(array_column($items, 'quantity'), 3) : (string) count($items);
+            $p->quantity = $totalQty;
+            $p->unit_price = count($items) === 1
+                ? $items[0]['unit_price']
+                : ($sameUnit && bccomp($totalQty, '0', 3) > 0 ? bcdiv($p->amount, $totalQty, 2) : '0.00');
+            if (count($items) > 1) {
+                $byCat = [];
+                foreach ($items as $it) {
+                    $byCat[$it['name']] = bcadd($byCat[$it['name']] ?? '0', $it['quantity'], 3);
+                }
+                $parts = [];
+                foreach ($byCat as $catName => $catQty) {
+                    $cleanQty = rtrim(rtrim($catQty, '0'), '.') ?: '0';
+                    $parts[] = $catName.' ('.$cleanQty.')';
+                }
+                $p->name = implode(', ', $parts);
+            }
             $p->amount_due = '0.00';
-            // The canonical balance uses payable, not a second independently calculated ledger.
             if ($p->supplier_invoice_id && ! $p->cancelled) {
                 $b = $ops->supplierInvoiceBalance($p->supplier_invoice_id);
                 $p->amount_due = $b['outstanding'];
             }
+            $p->paid_amount = $p->cancelled ? '0.00' : bcsub($p->amount, $p->amount_due, 2);
+            $invAccounts = $p->supplier_invoice_id ? $invoicePayAccounts->get($p->supplier_invoice_id) : null;
+            $p->payment_account = $p->funding_account ?: ($invAccounts ? $invAccounts->pluck('account')->unique()->implode(', ') : null);
+            $result[] = $p;
         }
+        usort($result, fn ($a, $b) => strcmp((string) $b->date, (string) $a->date) ?: ($b->id <=> $a->id));
 
-        return response()->json(['data' => $rows]);
+        return response()->json(['data' => $result]);
     }
 
     public function settlePurchase(Request $r, int $id)
@@ -200,13 +284,39 @@ trait DailyAccounts
             $date = $source->date ?? null;
             if ($type === 'purchase') {
                 abort_unless($r->user()->canDo('operations.manage'), 403);
-                $lot = $ops->row('material_lots', $source->lot_id);
-                $date = $lot->date;
-                $j = $lot->journal_entry_id;
-                $ops->fail(DB::table('material_movements')->where('lot_id', $lot->id)->count() !== 1, 'purchase', 'Stock has moved. Return the stock or reverse dependent actions before cancelling this purchase.');
-                $ops->fail($source->supplier_invoice_id && (DB::table('supplier_payments')->whereNotIn('id', DB::table('simple_events')->where('source_type', 'supplier-payment')->where('kind', 'cancel')->select('source_id'))->where('invoice_id', $source->supplier_invoice_id)->exists() || DB::table('supplier_refunds')->where('invoice_id', $source->supplier_invoice_id)->exists()), 'purchase', 'Supplier settlement exists; this purchase cannot be cancelled.');
-                $b = Operations::materialBalance($lot->id);
-                $this->materialMove($r, $lot->id, bcsub('0', $b->quantity, 3), bcsub('0', $b->value_aed, 2), 'purchase_cancel');
+                $siblings = $source->pickup_reference
+                    ? DB::table('simple_purchases')->where('company_id', $r->user()->company_id)->where('pickup_reference', $source->pickup_reference)->orderBy('id')->get()
+                    : collect([$source]);
+                $ops->fail($siblings->contains(fn ($sp) => $this->cancelled('purchase', $sp->id)), 'record', 'This purchase is already cancelled.');
+                $lots = DB::table('material_lots')->whereIn('id', $siblings->pluck('lot_id')->all())->get();
+                $date = $lots->max('date') ?? $date;
+                $ops->fail($d['date'] < $date, 'date', 'Correction cannot precede the original record.');
+                foreach ($lots as $lot) {
+                    $ops->fail(DB::table('material_movements')->where('lot_id', $lot->id)->count() !== 1, 'purchase', 'Stock has moved. Return the stock or reverse dependent actions before cancelling this purchase.');
+                }
+                $invoiceIds = $siblings->pluck('supplier_invoice_id')->filter()->unique()->values()->all();
+                foreach ($invoiceIds as $invId) {
+                    $ops->fail(DB::table('supplier_payments')->whereNotIn('id', DB::table('simple_events')->where('source_type', 'supplier-payment')->where('kind', 'cancel')->select('source_id'))->where('invoice_id', $invId)->exists() || DB::table('supplier_refunds')->where('invoice_id', $invId)->exists(), 'purchase', 'Supplier settlement exists; this purchase cannot be cancelled.');
+                }
+                foreach ($lots as $lot) {
+                    $b = Operations::materialBalance($lot->id);
+                    $this->materialMove($r, $lot->id, bcsub('0', $b->quantity, 3), bcsub('0', $b->value_aed, 2), 'purchase_cancel');
+                }
+                $journalIds = $lots->pluck('journal_entry_id')->filter()->unique()->values()->all();
+                $firstReverse = null;
+                foreach ($journalIds as $jIdx => $jId) {
+                    $ops->fail(DB::table('journal_entries')->where('reverses_id', $jId)->exists(), 'record', 'The original journal is already reversed.');
+                    $lines = DB::table('journal_entry_lines')->where('journal_entry_id', $jId)->get()->map(fn ($l) => ['account_id' => $l->account_id, 'warehouse_id' => $l->warehouse_id, 'debit' => (string) $l->credit, 'credit' => (string) $l->debit])->all();
+                    $rev = $ops->journal('correction_'.$type.($jIdx > 0 ? '_'.$jIdx : ''), $d['date'], 'Correction: '.$d['reason'], $source->warehouse_id, $lines);
+                    $firstReverse ??= $rev;
+                }
+                $firstEvent = null;
+                foreach ($siblings as $sp) {
+                    $ev = $this->event($r, 'cancel', 'purchase', $sp->id, $sp->warehouse_id, $d, ['original_journal_id' => $lots->firstWhere('id', $sp->lot_id)?->journal_entry_id, 'amount' => $sp->amount ?? '0'], $firstReverse);
+                    $firstEvent ??= $ev;
+                }
+
+                return ['id' => $firstEvent];
             }
             if ($type === 'expense') {
                 $ops->fail($source->employee_id || $source->trip_id || $source->processing_id || $source->container_id || $source->bill_id, 'expense', 'Use the original workflow to correct allocated costs or payroll.');
@@ -417,9 +527,9 @@ trait DailyAccounts
             $m = $this->deliveryMoney($delivery);
             $title = 'Invoice '.$delivery->reference;
             $company = DB::table('companies')->where('id', $r->user()->company_id)->first();
-            $rows = [[$company->name], ['Date', $delivery->date], ['Customer', $delivery->customer_id ? DB::table('customers')->where('id', $delivery->customer_id)->value('name') : 'Unregistered customer'], ['Destination', $delivery->destination], ['Item', 'Quantity', 'Unit']];
-            foreach (DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('delivery_id', $delivery->id)->select('i.name', 'i.unit', 'b.reference', 'x.quantity')->get() as $x) {
-                $rows[] = [$x->name ?? $x->reference, $x->quantity, $x->unit ?? 'piece'];
+            $rows = [[$company->name], ['Date', $delivery->date], ['Customer', $delivery->customer_id ? DB::table('customers')->where('id', $delivery->customer_id)->value('name') : 'Unregistered customer'], ['Destination', $delivery->destination], ['Item', 'Quantity', 'Unit', 'Sale / unit AED', 'Line sale AED', 'Note']];
+            foreach (DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('delivery_id', $delivery->id)->select('i.name', 'i.unit', 'b.reference', 'x.quantity', 'x.unit_sale_price', 'x.sale_amount', 'x.line_note')->get() as $x) {
+                $rows[] = [$x->name ?? $x->reference, $x->quantity, $x->unit ?? 'piece', $x->unit_sale_price ?? '', $x->sale_amount ?? '', $x->line_note ?? ''];
             }
             $rows[] = ['Original sale AED', $delivery->sale_amount];
             $rows[] = ['Credits AED', $m['credit']];
@@ -462,12 +572,13 @@ trait DailyAccounts
             foreach ($summary['facility_breakdown'] ?? [] as $fac) {
                 $rows[] = [$fac['facility'], $fac['pickups_count'], $fac['pieces_in'], $fac['purchase_total'] ?? '0.00'];
             }
-        } elseif (in_array($resource, ['expenses', 'deliveries', 'purchases', 'cashbook', 'customer-balances'])) {
-            $title = ucfirst($resource).' — '.$r->input('from', 'all dates').' to '.$r->input('to', 'present');
-            $data = ($resource === 'customer-balances' ? $this->customerBalances($r) : $this->$resource($r))->getData(true)['data'];
+        } elseif (in_array($resource, ['expenses', 'deliveries', 'purchases', 'cashbook', 'customer-balances', 'supplier-balances'])) {
+            $title = ucfirst(str_replace('-', ' ', $resource)).' — '.$r->input('from', 'all dates').' to '.$r->input('to', 'present');
+            $data = ($resource === 'customer-balances' ? $this->customerBalances($r) : ($resource === 'supplier-balances' ? $this->supplierBalances($r) : $this->$resource($r)))->getData(true)['data'];
             $cols = match ($resource) {
                 'expenses' => ['date', 'reference', 'description', 'category', 'warehouse', 'amount', 'cancelled'],'deliveries' => ['date', 'reference', 'customer', 'warehouse', 'destination', 'sale_amount', 'amount_due', 'cancelled'],'customer-balances' => ['customer', 'net_sales', 'net_paid', 'amount_due'],
-                'purchases' => ['date', 'reference', 'supplier', 'name', 'invoice_reference', 'amount', 'amount_due', 'cancelled'],default => ['date', 'reference', 'account', 'description', 'debit', 'credit', 'statement_reference']
+                'supplier-balances' => ['supplier', 'pickups_count', 'total_purchased', 'total_paid', 'amount_due'],
+                'purchases' => ['date', 'reference', 'supplier', 'name', 'invoice_reference', 'amount', 'paid_amount', 'amount_due', 'cancelled'],default => ['date', 'reference', 'account', 'description', 'debit', 'credit', 'statement_reference']
             };
             $rows[] = $cols;
             foreach ($data as $x) {
@@ -488,16 +599,88 @@ trait DailyAccounts
         $this->dates($r);
         $source = $ops->row($type === 'delivery' ? 'simple_deliveries' : 'simple_purchases', $id);
         $ops->warehouse($source->warehouse_id);
-        $q = DB::table($type === 'delivery' ? 'simple_delivery_receipts' : 'supplier_payments');
-        $q = $type === 'delivery' ? $q->where('delivery_id', $id) : $q->where('invoice_id', $source->supplier_invoice_id ?? 0);
-        $rows = $this->inDates($q, $r)->orderByDesc('date')->get();
-        foreach ($rows as $x) {
-            $x->source = $type === 'delivery' ? 'receipt' : 'supplier-payment';
-            $x->cancelled = $this->cancelled($x->source, $x->id);
-            $x->description = $type === 'delivery' ? 'Customer payment' : 'Supplier payment';
+        if ($type === 'delivery') {
+            $q = DB::table('simple_delivery_receipts as p')
+                ->leftJoin('accounts as a', 'a.id', '=', 'p.funding_account_id')
+                ->where('p.delivery_id', $id)
+                ->select('p.*', 'a.name as account');
+            $rows = $this->inDates($q, $r, 'p.date')->orderByDesc('p.date')->get();
+            foreach ($rows as $x) {
+                $x->source = 'receipt';
+                $x->cancelled = $this->cancelled('receipt', $x->id);
+                $x->description = 'Customer payment';
+                $x->can_cancel = true;
+            }
+
+            return response()->json(['data' => $rows]);
+        }
+
+        if ($source->supplier_invoice_id) {
+            $q = DB::table('supplier_payments as p')
+                ->leftJoin('accounts as a', 'a.id', '=', 'p.funding_account_id')
+                ->where('p.invoice_id', $source->supplier_invoice_id)
+                ->select('p.*', 'a.name as account');
+            $rows = $this->inDates($q, $r, 'p.date')->orderByDesc('p.date')->get();
+            foreach ($rows as $x) {
+                $x->source = 'supplier-payment';
+                $x->cancelled = $this->cancelled('supplier-payment', $x->id);
+                $x->description = 'Supplier payment';
+                $x->can_cancel = true;
+            }
+
+            return response()->json(['data' => $rows]);
+        }
+
+        $rows = [];
+        if ($source->funding_account_id) {
+            $lot = $ops->row('material_lots', $source->lot_id);
+            $siblings = $source->pickup_reference
+                ? DB::table('simple_purchases')->where('company_id', $r->user()->company_id)->where('pickup_reference', $source->pickup_reference)->get()
+                : collect([$source]);
+            $totalAmount = Decimal::sum($siblings->pluck('amount')->all());
+            $inRange = (! $r->filled('from') || $lot->date >= $r->input('from')) && (! $r->filled('to') || $lot->date <= $r->input('to'));
+            if ($inRange && bccomp($totalAmount, '0', 2) > 0) {
+                $accountName = DB::table('accounts')->where('id', $source->funding_account_id)->value('name');
+                $rows[] = [
+                    'id' => 'initial-'.$source->id,
+                    'date' => $lot->date,
+                    'amount' => $totalAmount,
+                    'account' => $accountName,
+                    'source' => 'purchase-initial',
+                    'description' => 'Paid at pickup / receipt',
+                    'cancelled' => $siblings->every(fn ($sp) => $this->cancelled('purchase', $sp->id)),
+                    'can_cancel' => false,
+                ];
+            }
         }
 
         return response()->json(['data' => $rows]);
+    }
+
+    public function supplierBalances(Request $r)
+    {
+        $purchases = $this->purchases($r)->getData(true)['data'];
+        $groups = [];
+        foreach ($purchases as $p) {
+            if (! empty($p['cancelled'])) {
+                continue;
+            }
+            $key = (int) ($p['supplier_id'] ?? 0);
+            $groups[$key] ??= [
+                'id' => $key,
+                'supplier' => $p['supplier'] ?? 'Unassigned facility',
+                'pickups_count' => 0,
+                'total_purchased' => '0.00',
+                'total_paid' => '0.00',
+                'amount_due' => '0.00',
+            ];
+            $groups[$key]['pickups_count']++;
+            $groups[$key]['total_purchased'] = bcadd($groups[$key]['total_purchased'], Decimal::money((string) ($p['amount'] ?? '0')), 2);
+            $groups[$key]['total_paid'] = bcadd($groups[$key]['total_paid'], Decimal::money((string) ($p['paid_amount'] ?? '0')), 2);
+            $groups[$key]['amount_due'] = bcadd($groups[$key]['amount_due'], Decimal::money((string) ($p['amount_due'] ?? '0')), 2);
+        }
+
+        return response()->json(['data' => array_values($groups)]);
     }
 
     public function customerBalances(Request $r)

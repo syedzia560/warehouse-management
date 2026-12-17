@@ -1,8 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowUpRight, Download, History, Wallet } from "lucide-react";
+import { ArrowUpRight, Download, History, Plus, Wallet } from "lucide-react";
 import { api, money, today, type Row } from "./api";
 import { Button, FieldInput, Modal } from "./ui";
 import type { Context, Field } from "./types";
+
+const number = (value: unknown) =>
+  new Intl.NumberFormat("en", { maximumFractionDigits: 3 }).format(
+    Number(value ?? 0),
+  );
+const unitLabel = (value: string, count?: unknown) =>
+  value === "piece" ? (Number(count) === 1 ? "piece" : "pieces") : value;
 
 type Action = { kind: string; row: Row };
 const makeUuid = (): string => {
@@ -115,10 +122,13 @@ export function DailyAction({
     fields.push(
       field("quantity", "Quantity returned", "weight"),
       field("reason", "Reason"),
-      funding,
+      ...(Number(row.paid_amount ?? 0) > 0 ? [funding] : []),
     );
   else if (kind === "cancel-delivery")
-    fields.push(field("reason", "Reason"), funding);
+    fields.push(
+      field("reason", "Reason"),
+      ...(Number(row.paid_amount ?? 0) > 0 ? [funding] : []),
+    );
   else if (kind === "cancel") fields.push(field("reason", "Reason"));
   else if (kind === "purchase-payment")
     fields.push(field("amount", "Amount paid AED", "amount"), funding);
@@ -163,6 +173,7 @@ export function DailyAction({
         url = "/simple/deliveries/" + row.id + "/return";
         body.cancel = kind === "cancel-delivery";
         if (body.cancel) delete body.quantity;
+        if (!(Number(row.paid_amount ?? 0) > 0)) body.funding_account_id = null;
       }
       if (kind === "cancel")
         url = "/simple/corrections/" + row.source + "/" + row.id;
@@ -420,6 +431,7 @@ export function DailyTools({
     }
   };
   const [paymentHistory, setPaymentHistory] = useState<Row | null>(null);
+  const [openingCashOpen, setOpeningCashOpen] = useState(false);
   const params = new URLSearchParams();
   if (warehouse) params.set("warehouse_id", warehouse);
   if (from) params.set("from", from);
@@ -461,6 +473,7 @@ export function DailyTools({
     cashbook: "Cash & bank",
     history: "Corrections & stock activity",
     "customer-balances": "Customer balances",
+    "supplier-balances": "Facility / supplier balances",
   };
   return (
     <>
@@ -471,40 +484,105 @@ export function DailyTools({
           <p>
             {resource === "customer-balances"
               ? "Current balances from daily deliveries; container sales remain in Full ERP."
-              : resource === "purchases"
-                ? "Supplier invoices, payments and purchase history."
-                : resource === "cashbook"
-                  ? "Cash and bank movements with statement matching."
-                  : "Every correction and stock action keeps its original history."}
+              : resource === "supplier-balances"
+                ? "Total purchased, paid, and still due per facility / slaughterhouse."
+                : resource === "purchases"
+                  ? "Facility pickups, supplier invoices, payments and purchase history."
+                  : resource === "cashbook"
+                    ? "Cash and bank movements with statement matching."
+                    : "Every correction and stock action keeps its original history."}
           </p>
         </div>
-        {resource === "cashbook" &&
-          context.is_super_admin &&
-          !warehouse &&
-          can("finance.post") && (
-            <Button secondary onClick={() => open("statement-check", {})}>
-              Compare statement balance
+        <div className="heading-actions">
+          {resource === "cashbook" && can("company.manage") && (
+            <Button
+              onClick={() => {
+                setError("");
+                api("/ops/options")
+                  .then((o) => {
+                    setOptions(o);
+                    setOpeningCashOpen(true);
+                  })
+                  .catch((e) => setError(e.message));
+              }}
+            >
+              <Plus size={15} /> Add opening / owner funds
             </Button>
           )}
-        {resource !== "history" && can("finance.export") && (
-          <div className="heading-actions">
-            <a
-              className="export-link"
-              href={"/api/simple/export/" + resource + "/pdf" + query}
-            >
-              <Download size={14} /> PDF
-            </a>
-            <a
-              className="export-link"
-              href={"/api/simple/export/" + resource + "/xlsx" + query}
-            >
-              Excel
-            </a>
-          </div>
-        )}
+          {resource === "cashbook" &&
+            context.is_super_admin &&
+            !warehouse &&
+            can("finance.post") && (
+              <Button secondary onClick={() => open("statement-check", {})}>
+                Compare statement balance
+              </Button>
+            )}
+          {resource !== "history" && can("finance.export") && (
+            <>
+              <a
+                className="export-link"
+                href={"/api/simple/export/" + resource + "/pdf" + query}
+              >
+                <Download size={14} /> PDF
+              </a>
+              <a
+                className="export-link"
+                href={"/api/simple/export/" + resource + "/xlsx" + query}
+              >
+                Excel
+              </a>
+            </>
+          )}
+        </div>
       </div>
       <div className="daily-filters">
-        {resource !== "customer-balances" && (
+        {!["customer-balances", "supplier-balances", "history"].includes(
+          resource,
+        ) && (
+          <>
+            <div className="period-presets" role="group" aria-label="Period range">
+              {[
+                ["1m", "1 month"],
+                ["2m", "2 months"],
+                ["4m", "4 months"],
+                ["all", "All time"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={preset === id ? "selected" : ""}
+                  onClick={() => applyPreset(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label>
+              From
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => {
+                  setPreset("");
+                  setFrom(e.target.value);
+                }}
+              />
+            </label>
+            <label>
+              To
+              <input
+                type="date"
+                value={to}
+                min={from || undefined}
+                onChange={(e) => {
+                  setPreset("");
+                  setTo(e.target.value);
+                }}
+              />
+            </label>
+          </>
+        )}
+        {resource === "history" && (
           <>
             <div className="period-presets" role="group" aria-label="Period range">
               {[
@@ -600,13 +678,13 @@ export function DailyTools({
                   {(resource === "purchases"
                     ? [
                         "Date",
-                        "Reference / supplier",
-                        "Item",
-                        "Qty",
-                        "Price / pc",
+                        "Reference / facility",
+                        "Items",
                         "Invoice",
                         "Amount AED",
+                        "Paid AED",
                         "Due AED",
+                        "Account",
                         "Status",
                         "",
                       ]
@@ -617,17 +695,25 @@ export function DailyTools({
                           "Net paid AED",
                           "Still due AED",
                         ]
-                      : resource === "cashbook"
+                      : resource === "supplier-balances"
                         ? [
-                            "Date",
-                            "Account",
-                            "Description",
-                            "Money in AED",
-                            "Money out AED",
-                            "Statement reference",
-                            "",
+                            "Facility / supplier",
+                            "Pickups",
+                            "Purchased AED",
+                            "Paid AED",
+                            "Still due AED",
                           ]
-                        : ["Date", "Action", "Source", "Reason", ""]
+                        : resource === "cashbook"
+                          ? [
+                              "Date",
+                              "Account",
+                              "Description",
+                              "Money in AED",
+                              "Money out AED",
+                              "Statement reference",
+                              "",
+                            ]
+                          : ["Date", "Action", "Source", "Reason", ""]
                   ).map((h, i) => (
                     <th key={i}>{h}</th>
                   ))}
@@ -645,16 +731,35 @@ export function DailyTools({
                             {r.supplier ?? "Supplier not recorded"}
                           </small>
                         </td>
-                        <td>{r.name}</td>
                         <td>
-                          {Number(r.quantity ?? 0) > 0
-                            ? `${r.quantity} ${r.unit}`
-                            : "—"}
+                          <strong>{r.name}</strong>
+                          {(r.items?.length ?? 0) > 1 ? (
+                            <div className="line-breakdown">
+                              {r.items.map((it: Row) => (
+                                <span key={it.id}>
+                                  {it.name}: {number(it.quantity)}{" "}
+                                  {unitLabel(it.unit, it.quantity)} @ AED{" "}
+                                  {money(it.unit_price)}
+                                  {it.note ? ` (${it.note})` : ""}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <small className="row-detail">
+                              {Number(r.quantity ?? 0) > 0
+                                ? `${number(r.quantity)} ${unitLabel(r.unit, r.quantity)} @ AED ${money(r.unit_price)}`
+                                : ""}
+                              {r.items?.[0]?.note
+                                ? ` · ${r.items[0].note}`
+                                : ""}
+                            </small>
+                          )}
                         </td>
-                        <td>{money(r.unit_price)}</td>
                         <td>{r.invoice_reference ?? "—"}</td>
                         <td>{money(r.amount)}</td>
+                        <td>{money(r.paid_amount ?? 0)}</td>
                         <td>{money(r.amount_due)}</td>
+                        <td>{r.payment_account ?? "—"}</td>
                         <td>
                           <span
                             className={
@@ -662,14 +767,18 @@ export function DailyTools({
                               (r.cancelled
                                 ? "neutral"
                                 : Number(r.amount_due) > 0
-                                  ? "pending"
+                                  ? Number(r.paid_amount ?? 0) > 0
+                                    ? "warning"
+                                    : "pending"
                                   : "complete")
                             }
                           >
                             {r.cancelled
                               ? "Cancelled"
                               : Number(r.amount_due) > 0
-                                ? "Unpaid"
+                                ? Number(r.paid_amount ?? 0) > 0
+                                  ? "Partial"
+                                  : "Unpaid"
                                 : "Paid"}
                           </span>
                         </td>
@@ -712,6 +821,18 @@ export function DailyTools({
                         <td>{money(r.net_sales)}</td>
                         <td>{money(r.net_paid)}</td>
                         <td>{money(r.amount_due)}</td>
+                      </>
+                    ) : resource === "supplier-balances" ? (
+                      <>
+                        <td>
+                          <strong>{r.supplier}</strong>
+                        </td>
+                        <td>{r.pickups_count}</td>
+                        <td>{money(r.total_purchased)}</td>
+                        <td>{money(r.total_paid)}</td>
+                        <td>
+                          <strong>{money(r.amount_due)}</strong>
+                        </td>
                       </>
                     ) : resource === "cashbook" ? (
                       <>
@@ -785,6 +906,21 @@ export function DailyTools({
           changed={() => changed("Payment corrected.")}
         />
       )}
+      {openingCashOpen && options && (
+        <OpeningCashModal
+          options={options}
+          hasWarehouseScope={!!warehouse}
+          close={() => setOpeningCashOpen(false)}
+          saved={() => {
+            setOpeningCashOpen(false);
+            changed(
+              warehouse
+                ? "Opening funds added (select All warehouses to view in cashbook)."
+                : "Opening / owner funds recorded.",
+            );
+          }}
+        />
+      )}
       {action && options && (
         <DailyAction
           action={action}
@@ -850,6 +986,8 @@ export function PaymentHistory({
             <thead>
               <tr>
                 <th>Date</th>
+                <th>Type</th>
+                <th>Account</th>
                 <th>Amount AED</th>
                 <th>Status</th>
                 <th />
@@ -859,10 +997,13 @@ export function PaymentHistory({
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td>{r.date}</td>
+                  <td>{r.description}</td>
+                  <td>{r.account ?? "—"}</td>
                   <td>{money(r.amount)}</td>
                   <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                   <td>
-                    {!r.cancelled &&
+                    {r.can_cancel !== false &&
+                      !r.cancelled &&
                       context.permissions.includes("finance.reverse") && (
                         <Button
                           secondary
@@ -878,12 +1019,138 @@ export function PaymentHistory({
           </table>
           {!rows.length && (
             <p className="simple-loading">
-              No separate payments recorded. Purchases paid when received are
-              corrected through the purchase itself.
+              No payments recorded for this entry.
             </p>
           )}
         </div>
       </div>
+    </Modal>
+  );
+}
+
+function OpeningCashModal({
+  options,
+  hasWarehouseScope,
+  close,
+  saved,
+}: {
+  options: Row;
+  hasWarehouseScope: boolean;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [values, setValues] = useState<Row>({
+    date: today(),
+    kind: "contribution",
+    funding_account_id: String(options.funding_accounts?.[0]?.id ?? ""),
+    amount: "",
+    description: "Opening cash / owner deposit",
+  });
+  const [key] = useState(makeUuid);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/capital", "POST", {
+        ...values,
+        idempotency_key: key,
+        funding_account_id: Number(values.funding_account_id),
+      });
+      saved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Add opening / owner funds" onClose={close}>
+      <form onSubmit={submit}>
+        <div className="modal-body">
+          <p className="muted">
+            Deposit starting cash or owner funds into Cash or Bank so purchases
+            and expenses do not start with a negative balance.
+            {hasWarehouseScope
+              ? " Company deposits appear under the All warehouses scope."
+              : ""}
+          </p>
+          <div className="form-grid">
+            <FieldInput
+              field={{ key: "date", label: "Date", type: "date", required: true }}
+              value={values.date}
+              onChange={(v) => setValues((s) => ({ ...s, date: v }))}
+            />
+            <FieldInput
+              field={{
+                key: "kind",
+                label: "Transaction type",
+                type: "select",
+                required: true,
+                options: [
+                  { value: "contribution", label: "Opening balance / Owner deposit" },
+                  { value: "loan", label: "Owner loan to company" },
+                ],
+              }}
+              value={values.kind}
+              onChange={(v) => setValues((s) => ({ ...s, kind: v }))}
+            />
+            <FieldInput
+              field={{
+                key: "funding_account_id",
+                label: "Deposit into",
+                type: "select",
+                required: true,
+                options: (options.funding_accounts ?? []).map((a: Row) => ({
+                  value: a.id,
+                  label: a.name,
+                })),
+              }}
+              value={values.funding_account_id}
+              onChange={(v) =>
+                setValues((s) => ({ ...s, funding_account_id: v }))
+              }
+            />
+            <FieldInput
+              field={{
+                key: "amount",
+                label: "Amount AED",
+                type: "money",
+                required: true,
+              }}
+              value={values.amount}
+              onChange={(v) => setValues((s) => ({ ...s, amount: v }))}
+            />
+            <FieldInput
+              field={{
+                key: "description",
+                label: "Description",
+                type: "text",
+                required: true,
+              }}
+              value={values.description}
+              onChange={(v) => setValues((s) => ({ ...s, description: v }))}
+            />
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <footer>
+          <Button secondary onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Record deposit"}
+          </Button>
+        </footer>
+      </form>
     </Modal>
   );
 }
