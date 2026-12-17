@@ -461,6 +461,7 @@ export function SimpleWorkspace({
                     onClick={() => navigate("simple-purchases")}
                   >
                     Purchases
+                    {can("finance.reverse") && can("operations.manage") && " · Review or delete"}
                   </Button>
                   <Button
                     secondary
@@ -1788,7 +1789,7 @@ export function SimpleWorkspace({
                                     openDaily("cancel-delivery", r)
                                   }
                                 >
-                                  Cancel delivery
+                                  <span className="danger-text">Cancel delivery / Delete</span>
                                 </Button>
                               </div>
                             )}
@@ -1811,7 +1812,7 @@ export function SimpleWorkspace({
                                 secondary
                                 onClick={() => openDaily("cancel", r)}
                               >
-                                Correct
+                                <span className="danger-text">Correct / Delete</span>
                               </Button>
                             )}
                         </td>

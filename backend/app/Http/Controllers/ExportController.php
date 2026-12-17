@@ -129,6 +129,19 @@ class ExportController extends Controller
             foreach (DB::table('stock_reservations as r')->join('inventory_batches as b', 'b.id', '=', 'r.batch_id')->where('r.container_id', $id)->select('b.reference', 'b.grade', 'r.pieces', 'r.weight_kg')->get() as $item) {
                 $rows[] = (array) $item;
             }
+            if ($format === 'pdf' && $resource !== 'packing') {
+                $invoicePdf = (new \App\Services\InvoicePdf)->render(
+                    $resource === 'invoice' ? 'COMMERCIAL INVOICE' : 'PROFORMA',
+                    $c->reference, $c->date, $sale->currency,
+                    ['FROM' => $rows[0][1], 'BILL TO' => $customer->name, 'DESTINATION' => $sale->destination,
+                        'CONTAINER' => $c->container_number, 'SEAL' => $c->seal_number, 'WAREHOUSE' => $rows[4][1]],
+                    [44 => 'BATCH', 269 => 'PIECES', 394 => 'WEIGHT KG'],
+                    array_map(fn ($line) => [$line['reference'], $line['pieces'], '', $line['weight_kg'], '',
+                        'Grade: '.($line['grade'] ?? '-')], array_slice($rows, 6)),
+                    ['Shipment total ('.$sale->currency.')' => $c->revenue],
+                    'Commercial document; tax invoice fields and authority certification are not implied.'
+                );
+            }
             if ($resource !== 'packing') {
                 $rows[] = ['Agreed shipment amount', $c->revenue, $sale->currency];
                 $rows[] = ['Reference date', $c->date];
@@ -137,7 +150,7 @@ class ExportController extends Controller
         } else {
             abort(404);
         }
-        $content = $format === 'pdf' ? DocumentExport::pdf($title, $rows) : DocumentExport::xlsx([[$title], ...$rows]);
+        $content = $format === 'pdf' ? ($invoicePdf ?? DocumentExport::pdf($title, $rows)) : DocumentExport::xlsx([[$title], ...$rows]);
 
         return response($content)->header('Content-Type', $format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')->header('Content-Disposition', 'attachment; filename="'.$resource.'-'.$id.'.'.$format.'"')->header('Cache-Control', 'private, no-store')->header('X-Content-Type-Options', 'nosniff');
     }

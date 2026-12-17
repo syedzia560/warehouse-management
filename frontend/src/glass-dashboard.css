@@ -560,7 +560,6 @@ body:has(#root) .steps .current { color: var(--glass-text); }
 
 /* Warm crystal surfaces and spacious Settings navigation cards. */
 body:has(#root) :is(.panel, .stat, .welcome, .skin-card, .simple-metrics article, .accounting-card, .summary-section, .settings-panel) {
-  background-image: var(--glass-card-sheen);
 }
 body:has(#root) .settings-actions {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -578,7 +577,6 @@ body:has(#root) .settings-actions > button {
   padding: 26px;
   border-radius: var(--glass-radius);
   border-top-color: var(--glass-edge-top);
-  background-image: var(--glass-card-sheen);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   box-shadow: var(--glass-shadow);
@@ -620,4 +618,24 @@ body:has(#root) .simple-tool-links { display: flex; flex-wrap: wrap; gap: 12px; 
 @media (prefers-reduced-motion: reduce) {
   body:has(#root) .settings-actions > button { transition: none; }
   body:has(#root) .settings-actions > button:hover { transform: none; }
+}
+
+/* Leave forms, menus and dense table backgrounds opaque. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body:has(#root) :is(.panel, .stat, .welcome, .skin-card, .simple-metrics article,
+    .accounting-card, .summary-section, .settings-panel, .settings-actions > button,
+    .role-cards article, .import-preview, .login-card, .onboarding-card) {
+    background-color: var(--glass-card-tint);
+    background-image: var(--glass-card-sheen);
+    box-shadow: var(--glass-card-depth);
+    border-inline-start-color: var(--glass-card-rim);
+    border-top-color: var(--glass-edge-top);
+  }
+  @media (hover: hover) {
+    body:has(#root) :is(.settings-actions > button, .accounting-card, .kpi-card,
+      .skin-card, .stat, .overview-group, .simple-metrics article):hover {
+      background-color: var(--glass-surface);
+      box-shadow: var(--glass-card-depth), var(--glass-shadow-raised);
+    }
+  }
 }

@@ -2,9 +2,9 @@
 :root {
   --glass-navy: #e9ddcd;
   --glass-indigo: #d6bfa5;
-  --glass-glow-blue: rgba(184, 140, 94, 0.16);
-  --glass-glow-violet: rgba(213, 184, 147, 0.18);
-  --glass-glow-teal: rgba(244, 229, 207, 0.25);
+  --glass-glow-blue: rgba(255, 241, 213, 0.82);
+  --glass-glow-violet: rgba(186, 121, 73, 0.37);
+  --glass-glow-teal: rgba(255, 237, 204, 0.78);
   --glass-scene:
     radial-gradient(ellipse 65vw 62vh at 12% 8%, var(--glass-glow-blue), transparent 76%),
     radial-gradient(ellipse 58vw 70vh at 94% 38%, var(--glass-glow-violet), transparent 78%),
@@ -26,7 +26,7 @@
   --glass-edge-soft: rgba(107, 76, 44, 0.16);
   --glass-focus: #79502d;
   --glass-text: #35271e;
-  --glass-muted: #6d5847;
+  --glass-muted: #594333;
   --glass-accent: #79502d;
   --glass-accent-surface: rgba(168, 119, 71, 0.12);
   --glass-accent-border: rgba(136, 91, 48, 0.42);
@@ -50,8 +50,18 @@
   --glass-neutral-bg: #eae0d2;
   --glass-transparent: transparent;
   --glass-blur: 18px;
-  --glass-saturation: 135%;
-  --glass-card-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 65%);
+  --glass-saturation: 155%;
+  --glass-card-tint: rgba(255, 250, 240, 0.24);
+  --glass-card-rim: rgba(255, 255, 255, 0.58);
+  --glass-card-sheen:
+    radial-gradient(ellipse at 100% 110%, rgba(255, 246, 222, 0.35), transparent 58%),
+    linear-gradient(125deg, rgba(255, 255, 255, 0.53), rgba(255, 255, 255, 0.18) 31%, transparent 62%);
+  --glass-card-depth:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 1px 0 0 rgba(255, 255, 255, 0.32),
+    inset 0 -2px 5px rgba(255, 255, 255, 0.22),
+    0 3px 6px rgba(82, 48, 21, 0.04),
+    0 14px 32px -10px rgba(82, 48, 21, 0.21);
   --glass-radius: 20px;
   --glass-radius-control: 12px;
   --glass-radius-pill: 999px;

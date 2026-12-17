@@ -247,9 +247,11 @@ export function DailyAction({
           </p>
           {["cancel", "cancel-delivery"].includes(kind) && (
             <p className="correction-note">
-              This posts a correction with an audit trail. The original entry
-              stays visible. For a wrong amount, cancel it and enter the correct
-              record.
+              Deleting reverses the entry and keeps it marked as cancelled in
+              history. Enter a reason of at least five characters.
+              {row.is_pickup && (
+                <strong> This reverses the entire pickup, including all {row.items?.length} lines.</strong>
+              )}
             </p>
           )}
           {["return", "cancel-delivery"].includes(kind) && (
@@ -279,9 +281,15 @@ export function DailyAction({
           <Button secondary onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Confirm & record"}
-          </Button>
+          {["cancel", "cancel-delivery"].includes(kind) ? (
+            <button className="button destructive" type="submit" disabled={busy}>
+              {busy ? "Deleting…" : "Confirm deletion"}
+            </button>
+          ) : (
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Confirm & record"}
+            </Button>
+          )}
         </footer>
       </form>
     </Modal>
@@ -362,7 +370,7 @@ export function EmployeeHistory({
                                 setAction({ kind: "cancel", row: r })
                               }
                             >
-                              Correct
+                              <span className="danger-text">Correct / Delete</span>
                             </Button>
                           )}
                       </td>
@@ -809,7 +817,7 @@ export function DailyTools({
                                     open("cancel", { ...r, source: "purchase" })
                                   }
                                 >
-                                  Correct
+                                  <span className="danger-text">Correct / Delete</span>
                                 </Button>
                               )}
                           </div>
@@ -1009,7 +1017,7 @@ export function PaymentHistory({
                           secondary
                           onClick={() => setAction({ kind: "cancel", row: r })}
                         >
-                          Correct payment
+                          <span className="danger-text">Correct payment / Delete</span>
                         </Button>
                       )}
                   </td>

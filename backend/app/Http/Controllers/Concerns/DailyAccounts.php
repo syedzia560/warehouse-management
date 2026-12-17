@@ -531,6 +531,30 @@ trait DailyAccounts
             foreach (DB::table('simple_delivery_lines as x')->leftJoin('material_lots as l', 'l.id', '=', 'x.lot_id')->leftJoin('material_items as i', 'i.id', '=', 'l.material_id')->leftJoin('inventory_batches as b', 'b.id', '=', 'x.batch_id')->where('delivery_id', $delivery->id)->select('i.name', 'i.unit', 'b.reference', 'x.quantity', 'x.unit_sale_price', 'x.sale_amount', 'x.line_note')->get() as $x) {
                 $rows[] = [$x->name ?? $x->reference, $x->quantity, $x->unit ?? 'piece', $x->unit_sale_price ?? '', $x->sale_amount ?? '', $x->line_note ?? ''];
             }
+            if ($format === 'pdf') {
+                $status = $this->cancelled('delivery', $delivery->id) ? 'CANCELLED'
+                    : (bccomp($m['due'], '0', 2) > 0 ? (bccomp($m['paid'], '0', 2) > 0 ? 'PART PAID' : 'UNPAID')
+                        : (bccomp($m['net_sale'], '0', 2) === 0 ? 'NO BALANCE' : 'PAID'));
+                $items = array_slice($rows, 5);
+                foreach ($items as &$line) {
+                    foreach ([3, 4] as $column) {
+                        $line[$column] = $line[$column] === '' ? '-' : Decimal::money((string) $line[$column]);
+                    }
+                }
+                unset($line);
+                $invoicePdf = (new \App\Services\InvoicePdf)->render(
+                    'INVOICE', $delivery->reference, $delivery->date, $status,
+                    ['FROM' => $company->name, 'ADDRESS' => $company->address,
+                        'CONTACT' => implode('  /  ', array_filter([$company->phone, $company->email])),
+                        'BILL TO' => $rows[2][1], 'DESTINATION' => $delivery->destination,
+                        'WAREHOUSE' => DB::table('warehouses')->where('id', $delivery->warehouse_id)->value('name')],
+                    [44 => 'ITEM / NOTES', 260 => 'QUANTITY', 345 => 'UNIT', 408 => 'RATE', 493 => 'AMOUNT'],
+                    $items,
+                    ['Original sale' => Decimal::money((string) $delivery->sale_amount), 'Credits' => $m['credit'],
+                        'Net sale' => $m['net_sale'], 'Net paid' => $m['paid'], 'Balance due (AED)' => $m['due']],
+                    'All amounts in AED. Please quote the invoice reference with your payment.'
+                );
+            }
             $rows[] = ['Original sale AED', $delivery->sale_amount];
             $rows[] = ['Credits AED', $m['credit']];
             $rows[] = ['Net sale AED', $m['net_sale']];
@@ -587,7 +611,7 @@ trait DailyAccounts
         } else {
             abort(404);
         }
-        $content = $format === 'pdf' ? DocumentExport::pdf($title, $rows) : DocumentExport::xlsx($rows);
+        $content = $format === 'pdf' ? ($invoicePdf ?? DocumentExport::pdf($title, $rows)) : DocumentExport::xlsx($rows);
 
         return response($content)->header('Content-Type', $format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')->header('Content-Disposition', 'attachment; filename="'.$resource.'.'.$format.'"')->header('Cache-Control', 'private, no-store');
     }
