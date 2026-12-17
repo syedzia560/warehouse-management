@@ -176,7 +176,10 @@ class DailyAccountsTest extends TestCase
         $this->postJson('/api/simple/corrections/receipt/'.$receipt, $this->payload(['reason' => 'Wrong customer payment record']))->assertCreated();
         $this->getJson('/api/simple/customer-balances')->assertJsonPath('data.0.amount_due', '80.00');
         $this->getJson('/api/simple/payments/delivery/'.$delivery)->assertJsonPath('data.0.cancelled', true);
-        $this->getJson('/api/simple/export/invoice/pdf?id='.$delivery)->assertOk();
+        $pdf = $this->getJson('/api/simple/export/invoice/pdf?id='.$delivery)->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent();
+        $this->assertStringContainsString('(UNPAID)', $pdf);
+        $this->assertStringContainsString('(80.00)', $pdf);
+        $this->assertStringContainsString('Balance due', $pdf);
         $this->getJson('/api/simple/export/customer-balances/xlsx')->assertOk();
         $this->getJson('/api/ops/report')->assertJsonPath('totals.reconciliation_difference', '0.00');
     }

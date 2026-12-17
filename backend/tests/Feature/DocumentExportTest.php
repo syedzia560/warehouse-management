@@ -27,6 +27,18 @@ class DocumentExportTest extends TestCase
         }
     }
 
+    public function test_invoice_repeats_headers_and_prints_totals_once(): void
+    {
+        $pdf = (new \App\Services\InvoicePdf)->render('INVOICE', 'INV-1', '2026-12-17', 'PAID',
+            ['BILL TO' => 'Customer (A)'], [44 => 'ITEM'],
+            array_fill(0, 50, ['Skins', '4', 'piece', '25.00', '100.00', str_repeat('Long note ', 18)]),
+            ['Balance due' => '0.00'], 'AED');
+        $this->assertGreaterThan(1, substr_count($pdf, '(ITEM)'));
+        $this->assertSame(50, substr_count($pdf, '(Skins)'));
+        $this->assertSame(1, substr_count($pdf, '(Balance due)'));
+        $this->assertStringContainsString('Customer \(A\)', $pdf);
+    }
+
     public function test_pdf_escapes_customer_text_and_has_a_valid_cross_reference_offset(): void
     {
         $pdf = DocumentExport::pdf('Credit note', ['Customer (A) \\ Branch']);

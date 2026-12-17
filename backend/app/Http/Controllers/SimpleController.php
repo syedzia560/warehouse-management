@@ -750,6 +750,7 @@ class SimpleController extends Controller
                     'note' => $l->line_note,
                 ]);
                 $d->source = 'simple';
+                $d->sale_amount = Decimal::money((string) $d->sale_amount);
                 $d->customer = $d->customer_id ? $customerNames->get($d->customer_id) : null;
                 $d->cancelled = $this->cancelled('delivery', $d->id);
                 $ret = $deliveryReturns->get($d->id);

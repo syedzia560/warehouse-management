@@ -15,20 +15,32 @@ class DocumentExport
             }
         }
         $pages = array_chunk($lines, 48);
-        $objects = [1 => '<< /Type /Catalog /Pages 2 0 R >>', 3 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
-        $kids = [];
-        $next = 4;
+        $streams = [];
         foreach ($pages as $page) {
-            $id = $next++;
-            $streamId = $next++;
-            $kids[] = "$id 0 R";
             $stream = "BT /F1 10 Tf 42 800 Td 15 TL\n";
             foreach ($page as $line) {
                 $line = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $line);
                 $line = preg_replace('/[^\x20-\x7E]/', ' ', $line);
                 $stream .= '('.str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $line).") Tj T*\n";
             }$stream .= 'ET';
-            $objects[$id] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents $streamId 0 R >>";
+            $streams[] = $stream;
+        }
+
+        return self::pdfStreams($streams);
+    }
+
+    public static function pdfStreams(array $streams): string
+    {
+        $objects = [1 => '<< /Type /Catalog /Pages 2 0 R >>', 3 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+        $kids = [];
+        $next = 6;
+        $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+        $objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>';
+        foreach ($streams as $stream) {
+            $id = $next++;
+            $streamId = $next++;
+            $kids[] = "$id 0 R";
+            $objects[$id] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents $streamId 0 R >>";
             $objects[$streamId] = '<< /Length '.strlen($stream).">>\nstream\n".$stream."\nendstream";
         }
         $objects[2] = '<< /Type /Pages /Count '.count($kids).' /Kids ['.implode(' ', $kids).'] >>';
