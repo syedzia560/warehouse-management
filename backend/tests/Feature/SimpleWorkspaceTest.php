@@ -425,7 +425,8 @@ class SimpleWorkspaceTest extends TestCase
         $fuel = collect($expenses)->firstWhere('category', 'Fuel / Petrol');
         $labour = collect($expenses)->firstWhere('category', 'Salaries');
         $this->assertSame('Monthly rent · Al Quasais Landlord', $rent['description']);
-        $this->assertSame('Accounts payable', $rent['payment_account']);
+        $this->assertSame('Accounts payable (Unpaid)', $rent['payment_account']);
+        $this->assertSame('500.00', $rent['amount_due']);
         $this->assertSame('Diesel fill · ENOC Station · Ref RCPT-44', $fuel['description']);
         $this->assertSame('Bank', $fuel['payment_account']);
         $this->assertNotNull($labour);
@@ -437,6 +438,74 @@ class SimpleWorkspaceTest extends TestCase
         $this->assertSame('200.00', $empRow['accrued']);
         $this->assertSame('160.00', $empRow['payable']);
         $this->assertSame('0.00', $empRow['advances']);
+
+        $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
+
+    public function test_credit_expense_can_be_settled_in_parts_and_blocks_cancellation_until_payments_reversed(): void
+    {
+        $expId = $this->postJson('/api/simple/expenses', $this->payload([
+            'date' => '2026-12-07',
+            'category' => 'Maintenance',
+            'description' => 'Compressor repair',
+            'vendor' => 'CoolTech',
+            'amount' => '150.00',
+            'funding_account_id' => null,
+        ]))->assertCreated()->json('id');
+
+        // Partial settlement
+        $pay1 = $this->postJson('/api/simple/expenses/'.$expId.'/payment', $this->payload([
+            'date' => '2026-12-08',
+            'amount' => '50.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated()->json('id');
+
+        $exp = collect($this->getJson('/api/simple/expenses')->assertOk()->json('data'))
+            ->firstWhere('id', $expId);
+        $this->assertSame('50.00', $exp['paid_amount']);
+        $this->assertSame('100.00', $exp['amount_due']);
+        $this->assertSame('Bank', $exp['payment_account']);
+
+        // Overpayment rejected
+        $this->postJson('/api/simple/expenses/'.$expId.'/payment', $this->payload([
+            'date' => '2026-12-08',
+            'amount' => '120.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertUnprocessable();
+
+        // Remaining balance settled
+        $cash = DB::table('accounts')->where('system_key', 'cash')->value('id');
+        $this->postJson('/api/simple/expenses/'.$expId.'/payment', $this->payload([
+            'date' => '2026-12-09',
+            'amount' => '100.00',
+            'funding_account_id' => $cash,
+        ]))->assertCreated();
+
+        $expSettled = collect($this->getJson('/api/simple/expenses')->assertOk()->json('data'))
+            ->firstWhere('id', $expId);
+        $this->assertSame('150.00', $expSettled['paid_amount']);
+        $this->assertSame('0.00', $expSettled['amount_due']);
+
+        // Payment history shows both settlements
+        $history = $this->getJson('/api/simple/payments/expense/'.$expId)->assertOk()->json('data');
+        $this->assertCount(2, $history);
+
+        // Cannot cancel expense while active payments exist
+        $this->postJson('/api/simple/corrections/expense/'.$expId, $this->payload([
+            'date' => '2026-12-09',
+            'reason' => 'Cancel before reversing payment',
+        ]))->assertUnprocessable();
+
+        // Cancelling first payment restores due balance
+        $this->postJson('/api/simple/corrections/expense-payment/'.$pay1, $this->payload([
+            'date' => '2026-12-09',
+            'reason' => 'Entered duplicate payment',
+        ]))->assertCreated();
+
+        $expAfterRev = collect($this->getJson('/api/simple/expenses')->assertOk()->json('data'))
+            ->firstWhere('id', $expId);
+        $this->assertSame('100.00', $expAfterRev['paid_amount']);
+        $this->assertSame('50.00', $expAfterRev['amount_due']);
 
         $this->getJson('/api/ops/report')->assertOk()->assertJsonPath('totals.reconciliation_difference', '0.00');
     }

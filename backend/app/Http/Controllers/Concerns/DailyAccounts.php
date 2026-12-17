@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Concerns;
 use App\Services\Audit;
 use App\Services\Decimal;
 use App\Services\DocumentExport;
+use App\Services\InvoicePdf;
 use App\Services\Numbering;
 use App\Services\Operations;
 use Illuminate\Http\Request;
@@ -182,6 +183,64 @@ trait DailyAccounts
         }), 201);
     }
 
+    public function settleExpense(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'amount' => $this->money(true), 'funding_account_id' => 'required|integer']);
+
+        return response()->json($ops->execute('simple:expense-payment:'.$id, $d, function () use ($ops, $r, $id, $d) {
+            $e = $ops->row('operation_costs', $id);
+            $ops->warehouse($e->warehouse_id);
+            $ops->fail($this->cancelled('expense', $id), 'expense', 'This expense is cancelled.');
+            $ops->fail($e->employee_id || $e->trip_id || $e->processing_id || $e->container_id || $e->bill_id, 'expense', 'Only standalone warehouse expenses can be settled here.');
+            $payableId = $ops->account('payable');
+            $isPayableCredit = $e->journal_entry_id && DB::table('journal_entry_lines')
+                ->where('journal_entry_id', $e->journal_entry_id)
+                ->where('account_id', $payableId)
+                ->where('credit', '>', 0)
+                ->exists();
+            $ops->fail(! $isPayableCredit, 'expense', 'This expense was not recorded on credit.');
+            $ops->fail($d['date'] < $e->date, 'date', 'Payment cannot precede the expense date.');
+            $cancelledPayIds = DB::table('simple_events')
+                ->where('company_id', $r->user()->company_id)
+                ->where('source_type', 'expense-payment')
+                ->where('kind', 'cancel')
+                ->select('source_id');
+            $payments = DB::table('simple_events')
+                ->where('company_id', $r->user()->company_id)
+                ->where('source_type', 'expense')
+                ->where('kind', 'expense-payment')
+                ->where('source_id', $id)
+                ->whereNotIn('id', $cancelledPayIds)
+                ->get();
+            $paid = '0.00';
+            foreach ($payments as $ev) {
+                $payload = json_decode($ev->payload, true) ?: [];
+                $paid = bcadd($paid, Decimal::money((string) ($payload['amount'] ?? '0')), 2);
+            }
+            $due = bcsub(Decimal::money((string) $e->amount), $paid, 2);
+            $ops->fail(bccomp($due, '0', 2) <= 0, 'expense', 'This expense is already paid.');
+            $ops->fail(bccomp($d['amount'], $due, 2) > 0, 'amount', 'Payment exceeds the amount due.');
+            $fundingId = $ops->funding((int) $d['funding_account_id']);
+            $accountName = DB::table('accounts')->where('id', $fundingId)->value('name');
+            $j = $ops->journal('expense_payment', $d['date'], 'Payment for '.$e->reference, $e->warehouse_id, $ops->pair($payableId, $fundingId, $d['amount']));
+            $eventId = $ops->insert('simple_events', [
+                'kind' => 'expense-payment',
+                'source_type' => 'expense',
+                'source_id' => $id,
+                'warehouse_id' => $e->warehouse_id,
+                'date' => $d['date'],
+                'reason' => 'Expense payment for '.$e->reference,
+                'payload' => json_encode(['amount' => Decimal::money((string) $d['amount']), 'funding_account_id' => $fundingId, 'account' => $accountName]),
+                'journal_entry_id' => $j,
+                'created_by' => $r->user()->id,
+            ]);
+            Audit::record('expense_paid', 'operation_costs', $id, ['event_id' => $eventId, 'amount' => Decimal::money((string) $d['amount'])]);
+
+            return ['id' => $eventId];
+        }), 201);
+    }
+
     public function returnDelivery(Request $r, int $id)
     {
         $ops = $this->ops($r, 'finance.reverse');
@@ -270,18 +329,30 @@ trait DailyAccounts
     public function cancelRecord(Request $r, string $type, int $id)
     {
         $ops = $this->ops($r, 'finance.reverse');
-        abort_unless(in_array($type, ['purchase', 'expense', 'work', 'employee-payment', 'receipt', 'supplier-payment']), 404);
+        abort_unless(in_array($type, ['purchase', 'expense', 'expense-payment', 'work', 'employee-payment', 'receipt', 'supplier-payment']), 404);
         $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'reason' => 'required|string|min:5|max:2000']);
 
         return response()->json($ops->execute('simple:cancel:'.$type.':'.$id, $d, function () use ($ops, $r, $type, $id, $d) {
             $table = match ($type) {
-                'purchase' => 'simple_purchases','expense' => 'operation_costs','work' => 'work_entries','employee-payment' => 'employee_payments','receipt' => 'simple_delivery_receipts', 'supplier-payment' => 'supplier_payments'
+                'purchase' => 'simple_purchases',
+                'expense' => 'operation_costs',
+                'expense-payment' => 'simple_events',
+                'work' => 'work_entries',
+                'employee-payment' => 'employee_payments',
+                'receipt' => 'simple_delivery_receipts',
+                'supplier-payment' => 'supplier_payments',
             };
             $source = $ops->row($table, $id);
+            if ($type === 'expense-payment') {
+                abort_unless($source->kind === 'expense-payment' && $source->source_type === 'expense', 404);
+            }
             $ops->warehouse($source->warehouse_id);
             $ops->fail($this->cancelled($type, $id), 'record', 'This record is already cancelled.');
             $j = $source->journal_entry_id ?? null;
             $date = $source->date ?? null;
+            $sourceAmount = $type === 'expense-payment'
+                ? Decimal::money((string) ((json_decode($source->payload ?? '{}', true)['amount'] ?? null) ?? '0'))
+                : ($source->amount ?? '0');
             if ($type === 'purchase') {
                 abort_unless($r->user()->canDo('operations.manage'), 403);
                 $siblings = $source->pickup_reference
@@ -320,6 +391,14 @@ trait DailyAccounts
             }
             if ($type === 'expense') {
                 $ops->fail($source->employee_id || $source->trip_id || $source->processing_id || $source->container_id || $source->bill_id, 'expense', 'Use the original workflow to correct allocated costs or payroll.');
+                $hasActivePayments = DB::table('simple_events')
+                    ->where('company_id', $r->user()->company_id)
+                    ->where('source_type', 'expense')
+                    ->where('kind', 'expense-payment')
+                    ->where('source_id', $id)
+                    ->whereNotIn('id', DB::table('simple_events')->where('company_id', $r->user()->company_id)->where('source_type', 'expense-payment')->where('kind', 'cancel')->select('source_id'))
+                    ->exists();
+                $ops->fail($hasActivePayments, 'expense', 'Cancel the expense payment(s) first before cancelling this expense.');
             }
             if (in_array($type, ['work', 'employee-payment'])) {
                 abort_unless($r->user()->canDo('hr.pay'), 403);
@@ -354,7 +433,7 @@ trait DailyAccounts
                 $lines = DB::table('journal_entry_lines')->where('journal_entry_id', $j)->get()->map(fn ($l) => ['account_id' => $l->account_id, 'warehouse_id' => $l->warehouse_id, 'debit' => (string) $l->credit, 'credit' => (string) $l->debit])->all();
                 $reverse = $ops->journal('correction_'.$type, $d['date'], 'Correction: '.$d['reason'], $source->warehouse_id, $lines);
             }
-            $event = $this->event($r, 'cancel', $type, $id, $source->warehouse_id, $d, ['original_journal_id' => $j, 'amount' => $source->amount ?? '0'], $reverse);
+            $event = $this->event($r, 'cancel', $type, $id, $source->warehouse_id, $d, ['original_journal_id' => $j, 'amount' => $sourceAmount], $reverse);
 
             return ['id' => $event];
         }), 201);
@@ -542,7 +621,7 @@ trait DailyAccounts
                     }
                 }
                 unset($line);
-                $invoicePdf = (new \App\Services\InvoicePdf)->render(
+                $invoicePdf = (new InvoicePdf)->render(
                     'INVOICE', $delivery->reference, $delivery->date, $status,
                     ['FROM' => $company->name, 'ADDRESS' => $company->address,
                         'CONTACT' => implode('  /  ', array_filter([$company->phone, $company->email])),
@@ -619,10 +698,72 @@ trait DailyAccounts
     public function paymentHistory(Request $r, string $type, int $id)
     {
         $ops = $this->ops($r, 'finance.view');
-        abort_unless(in_array($type, ['delivery', 'purchase']), 404);
+        abort_unless(in_array($type, ['delivery', 'purchase', 'expense']), 404);
         $this->dates($r);
-        $source = $ops->row($type === 'delivery' ? 'simple_deliveries' : 'simple_purchases', $id);
+        $table = match ($type) {
+            'delivery' => 'simple_deliveries',
+            'purchase' => 'simple_purchases',
+            'expense' => 'operation_costs',
+        };
+        $source = $ops->row($table, $id);
         $ops->warehouse($source->warehouse_id);
+        if ($type === 'expense') {
+            $payableId = $ops->account('payable');
+            $isCredit = $source->journal_entry_id && DB::table('journal_entry_lines')
+                ->where('journal_entry_id', $source->journal_entry_id)
+                ->where('account_id', $payableId)
+                ->where('credit', '>', 0)
+                ->exists();
+            if ($isCredit) {
+                $q = DB::table('simple_events')
+                    ->where('company_id', $r->user()->company_id)
+                    ->where('source_type', 'expense')
+                    ->where('kind', 'expense-payment')
+                    ->where('source_id', $id);
+                $events = $this->inDates($q, $r, 'date')->orderByDesc('date')->orderByDesc('id')->get();
+                $rows = [];
+                foreach ($events as $ev) {
+                    $payload = json_decode($ev->payload, true) ?: [];
+                    $rows[] = [
+                        'id' => $ev->id,
+                        'date' => $ev->date,
+                        'amount' => Decimal::money((string) ($payload['amount'] ?? '0')),
+                        'account' => $payload['account'] ?? null,
+                        'source' => 'expense-payment',
+                        'description' => 'Expense payment',
+                        'cancelled' => $this->cancelled('expense-payment', $ev->id),
+                        'can_cancel' => true,
+                    ];
+                }
+
+                return response()->json(['data' => $rows]);
+            }
+
+            $rows = [];
+            $inRange = (! $r->filled('from') || $source->date >= $r->input('from')) && (! $r->filled('to') || $source->date <= $r->input('to'));
+            if ($inRange && $source->journal_entry_id) {
+                $accountName = DB::table('journal_entry_lines as l')
+                    ->join('accounts as a', 'a.id', '=', 'l.account_id')
+                    ->where('l.journal_entry_id', $source->journal_entry_id)
+                    ->where('l.credit', '>', 0)
+                    ->whereIn('a.system_key', ['cash', 'bank'])
+                    ->value('a.name');
+                if ($accountName) {
+                    $rows[] = [
+                        'id' => 'initial-'.$source->id,
+                        'date' => $source->date,
+                        'amount' => Decimal::money((string) $source->amount),
+                        'account' => $accountName,
+                        'source' => 'expense-initial',
+                        'description' => 'Paid when recorded',
+                        'cancelled' => $this->cancelled('expense', $source->id),
+                        'can_cancel' => false,
+                    ];
+                }
+            }
+
+            return response()->json(['data' => $rows]);
+        }
         if ($type === 'delivery') {
             $q = DB::table('simple_delivery_receipts as p')
                 ->leftJoin('accounts as a', 'a.id', '=', 'p.funding_account_id')

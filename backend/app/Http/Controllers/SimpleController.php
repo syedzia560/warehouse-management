@@ -817,13 +817,52 @@ class SimpleController extends Controller
             ->join('accounts as a', 'a.id', '=', 'l.account_id')
             ->whereIn('l.journal_entry_id', $jIds)
             ->where('l.credit', '>', 0)
-            ->select('l.journal_entry_id', 'a.name')
+            ->select('l.journal_entry_id', 'a.name', 'a.system_key')
             ->get()
             ->groupBy('journal_entry_id') : collect();
+        $expIds = array_values(array_map(fn ($x) => $x->id, array_filter($rows, fn ($x) => $x->source === 'expense')));
+        $cancelledExpPayIds = DB::table('simple_events')
+            ->where('company_id', $r->user()->company_id)
+            ->where('source_type', 'expense-payment')
+            ->where('kind', 'cancel')
+            ->select('source_id');
+        $expPayments = $expIds ? DB::table('simple_events')
+            ->where('company_id', $r->user()->company_id)
+            ->where('source_type', 'expense')
+            ->where('kind', 'expense-payment')
+            ->whereIn('source_id', $expIds)
+            ->whereNotIn('id', $cancelledExpPayIds)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('source_id') : collect();
         foreach ($rows as $x) {
-            $x->payment_account = ($x->journal_entry_id && $payAccounts->has($x->journal_entry_id))
-                ? $payAccounts->get($x->journal_entry_id)->pluck('name')->unique()->implode(', ')
-                : null;
+            $creditLines = $x->journal_entry_id ? $payAccounts->get($x->journal_entry_id, collect()) : collect();
+            $creditKeys = $creditLines->pluck('system_key')->filter();
+            $isCredit = $x->source === 'expense' && $x->can_cancel && $creditKeys->contains('payable');
+            $x->is_credit = $isCredit;
+            if ($isCredit) {
+                $payments = $expPayments->get($x->id, collect());
+                $paid = '0.00';
+                $settlementAccounts = [];
+                foreach ($payments as $ev) {
+                    $payload = json_decode($ev->payload, true) ?: [];
+                    $paid = bcadd($paid, Decimal::money((string) ($payload['amount'] ?? '0')), 2);
+                    if (! empty($payload['account'])) {
+                        $settlementAccounts[] = $payload['account'];
+                    }
+                }
+                $x->paid_amount = $x->cancelled ? '0.00' : $paid;
+                $due = $x->cancelled ? '0.00' : bcsub(Decimal::money((string) $x->amount), $paid, 2);
+                $x->amount_due = bccomp($due, '0', 2) > 0 ? $due : '0.00';
+                $uniqueAccounts = array_values(array_unique($settlementAccounts));
+                $x->payment_account = $uniqueAccounts ? implode(', ', $uniqueAccounts) : 'Accounts payable (Unpaid)';
+            } else {
+                $x->paid_amount = $x->cancelled ? '0.00' : Decimal::money((string) $x->amount);
+                $x->amount_due = '0.00';
+                $x->payment_account = $creditLines->isNotEmpty()
+                    ? $creditLines->pluck('name')->unique()->implode(', ')
+                    : null;
+            }
         }
         $this->dates($r);
         $rows = array_values(array_filter($rows, fn ($x) => (! $r->filled('from') || $x->date >= $r->input('from')) && (! $r->filled('to') || $x->date <= $r->input('to'))));

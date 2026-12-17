@@ -289,6 +289,7 @@ body:has(#root) .kpi-pill-profit {
 }
 
 body:has(#root) .status-badge.pending,
+body:has(#root) .status-badge.warning,
 body:has(#root) .status.warning,
 body:has(#root) .kpi-pill-warn {
   color: var(--glass-warning); background: var(--glass-warning-bg); border-color: var(--glass-warning-border);
@@ -329,10 +330,36 @@ body:has(#root) .modal {
   background: var(--glass-dense); border: 1px solid var(--glass-edge); border-top-color: var(--glass-edge-top); border-radius: var(--glass-radius); box-shadow: var(--glass-shadow-raised);
 }
 
+body:has(#root) .modal.modal-wide {
+  width: 960px; max-width: calc(100vw - 32px);
+}
+
 body:has(#root) .modal > header,
 body:has(#root) .modal footer,
 body:has(#root) .modal-body {
   border-color: var(--glass-edge); padding: 24px;
+}
+
+body:has(#root) .pickup-table thead th,
+body:has(#root) .pickup-table tbody td {
+  padding: 9px 10px; font-size: 13px; position: static;
+}
+
+body:has(#root) .pickup-table input,
+body:has(#root) .pickup-table select {
+  min-height: 36px; height: 36px; min-width: 0; padding: 6px 8px; font-size: 13px;
+}
+
+body:has(#root) .mini-btn {
+  background: var(--glass-surface); color: var(--glass-text); border-color: var(--glass-edge);
+}
+
+body:has(#root) .mini-btn:hover {
+  background: var(--glass-input-hover); border-color: var(--glass-accent-border); color: var(--glass-text);
+}
+
+body:has(#root) .mini-btn.danger {
+  background: var(--glass-danger-bg); border-color: var(--glass-danger-border); color: var(--glass-danger);
 }
 
 body:has(#root) input,
@@ -487,6 +514,7 @@ body:has(#root) :is(.utility-bar, .daily-filters) { padding: 16px 20px; gap: 14p
 body:has(#root) .search input { min-width: 0; }
 body:has(#root) .row-actions { gap: 8px; }
 body:has(#root) .row-actions .button { padding: 8px 12px; font-size: 12px; }
+body:has(#root) .row-actions .export-link { min-height: 36px; padding: 6px 12px; font-size: 12px; display: inline-flex; align-items: center; }
 body:has(#root) :is(.pagination, .bulk-bar, .quick-issue-bar) { background: var(--glass-dense); border-color: var(--glass-edge); color: var(--glass-text); }
 body:has(#root) :is(.period-presets button, .skin-category-chips button, .settings-tabs button, .expense-chip) { color: var(--glass-text); border-color: var(--glass-edge); background: var(--glass-surface); }
 body:has(#root) :is(.period-presets button.selected, .skin-category-chips button.selected, .settings-tabs button.selected, .simple-actions button.shortcut-primary) { background: var(--glass-primary); color: var(--glass-text); border-color: var(--glass-accent-border); box-shadow: var(--glass-icon-shadow); }

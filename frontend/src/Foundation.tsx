@@ -182,6 +182,7 @@ export function UserAdmin({
                 <th>Name</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>Warehouse</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -195,35 +196,48 @@ export function UserAdmin({
                     {context.roles.find((r) => r.id === u.role_id)?.name ?? "—"}
                   </td>
                   <td>
+                    {u.all_warehouses
+                      ? "All warehouses"
+                      : (u.warehouse_ids ?? [])
+                          .map(
+                            (id: number) =>
+                              context.warehouses.find((w) => w.id === id)?.name,
+                          )
+                          .filter(Boolean)
+                          .join(", ") || "—"}
+                  </td>
+                  <td>
                     <span className={"status " + (!u.active ? "neutral" : "")}>
                       {u.active ? "Active" : "Inactive"}
                     </span>
                   </td>
                   <td>
-                    <button className="table-link" onClick={() => show(u)}>
-                      Edit access
-                    </button>
-                    {u.id !== context.user.id && (
-                      <button
-                        className="table-link"
-                        onClick={async () => {
-                          if (
-                            !confirm(
-                              "Sign out all sessions for " + u.name + "?",
-                            )
-                          )
-                            return;
-                          try {
-                            await api("/users/" + u.id + "/revoke", "POST");
-                            changed("User sessions revoked.");
-                          } catch (e) {
-                            setError((e as Error).message);
-                          }
-                        }}
-                      >
-                        Revoke sessions
+                    <div className="row-actions">
+                      <button className="table-link" onClick={() => show(u)}>
+                        Edit access
                       </button>
-                    )}
+                      {u.id !== context.user.id && (
+                        <button
+                          className="table-link"
+                          onClick={async () => {
+                            if (
+                              !confirm(
+                                "Sign out all sessions for " + u.name + "?",
+                              )
+                            )
+                              return;
+                            try {
+                              await api("/users/" + u.id + "/revoke", "POST");
+                              changed("User sessions revoked.");
+                            } catch (e) {
+                              setError((e as Error).message);
+                            }
+                          }}
+                        >
+                          Revoke sessions
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -279,7 +293,12 @@ export function UserAdmin({
                     ? []
                     : (form.warehouse_ids ?? []).slice(0, 1).map(Number),
                   ...(edit
-                    ? { active: form.active }
+                    ? {
+                        active: form.active,
+                        ...(String(form.password ?? "").trim()
+                          ? { password: String(form.password).trim() }
+                          : {}),
+                      }
                     : { password: form.password }),
                 };
                 await api(
@@ -318,7 +337,15 @@ export function UserAdmin({
                     })),
                   },
                   ...(edit
-                    ? []
+                    ? [
+                        {
+                          key: "password",
+                          label: "New password",
+                          type: "password",
+                          required: false,
+                          hint: "Leave blank to keep current password. Min 6 characters.",
+                        },
+                      ]
                     : [
                         {
                           key: "password",
@@ -457,6 +484,7 @@ export function RoleAdmin({ changed }: { changed: (m: string) => void }) {
       {open && (
         <Modal
           title={edit ? "Edit custom role" : "Create custom role"}
+          wide
           onClose={() => setOpen(false)}
         >
           <form

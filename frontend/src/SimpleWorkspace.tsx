@@ -170,6 +170,8 @@ export function SimpleWorkspace({
     row: Row;
   } | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<Row | null>(null);
+  const [expensePaymentHistory, setExpensePaymentHistory] =
+    useState<Row | null>(null);
   const [employeeHistory, setEmployeeHistory] = useState<Row | null>(null);
   const applyPreset = (next: string) => {
     setPreset(next);
@@ -318,10 +320,16 @@ export function SimpleWorkspace({
             ? Number(row.available) > 0
             : Number(row.available) <= 0
           : resource === "deliveries"
-            ? status === "due"
-              ? Number(row.amount_due) > 0
-              : row.amount_due != null && Number(row.amount_due) === 0
-            : true)),
+            ? !row.cancelled &&
+              (status === "due"
+                ? Number(row.amount_due) > 0
+                : row.amount_due != null && Number(row.amount_due) === 0)
+            : resource === "expenses"
+              ? !row.cancelled &&
+                (status === "due"
+                  ? Number(row.amount_due) > 0
+                  : Number(row.amount_due ?? 0) === 0)
+              : true)),
   );
   const openDaily = (kind: string, row: Row) => {
     setOptions(null);
@@ -884,18 +892,22 @@ export function SimpleWorkspace({
                             <span
                               className={
                                 "status-badge " +
-                                (r.amount_due == null
+                                (r.cancelled
                                   ? "neutral"
-                                  : Number(r.amount_due) > 0
-                                    ? "pending"
-                                    : "complete")
+                                  : r.amount_due == null
+                                    ? "neutral"
+                                    : Number(r.amount_due) > 0
+                                      ? "pending"
+                                      : "complete")
                               }
                             >
-                              {r.amount_due == null
-                                ? "Existing record"
-                                : Number(r.amount_due) > 0
-                                  ? "Payment due"
-                                  : "Paid"}
+                              {r.cancelled
+                                ? "Cancelled"
+                                : r.amount_due == null
+                                  ? "Existing record"
+                                  : Number(r.amount_due) > 0
+                                    ? "Payment due"
+                                    : "Paid"}
                             </span>
                           </td>
                         )}
@@ -1530,6 +1542,22 @@ export function SimpleWorkspace({
                   </button>
                 </>
               )}
+              {resource === "expenses" && (
+                <>
+                  <button
+                    className={status === "due" ? "selected" : ""}
+                    onClick={() => setStatus("due")}
+                  >
+                    Unpaid
+                  </button>
+                  <button
+                    className={status === "paid" ? "selected" : ""}
+                    onClick={() => setStatus("paid")}
+                  >
+                    Paid
+                  </button>
+                </>
+              )}
             </div>
             <div className="table-toolbar">
               <Search size={17} />
@@ -1566,55 +1594,59 @@ export function SimpleWorkspace({
                   <tr>
                     {(resource === "stock"
                       ? [
-                          "Item",
-                          "Warehouse",
-                          "Received",
-                          "Delivered",
-                          "Available",
-                          ...(can("finance.view") ? ["Value AED"] : []),
-                          "",
+                          { label: "Item" },
+                          { label: "Warehouse" },
+                          { label: "Received", numeric: true },
+                          { label: "Delivered", numeric: true },
+                          { label: "Available", numeric: true },
+                          ...(can("finance.view")
+                            ? [{ label: "Value AED", numeric: true }]
+                            : []),
+                          { label: "" },
                         ]
                       : resource === "deliveries"
                         ? [
-                            "Date",
-                            "Reference",
-                            "Warehouse",
-                            "Delivered to",
-                            "Stock",
+                            { label: "Date" },
+                            { label: "Reference" },
+                            { label: "Warehouse" },
+                            { label: "Delivered to" },
+                            { label: "Stock" },
                             ...(can("finance.view")
                               ? [
-                                  "Sale / pc",
-                                  "Cost AED",
-                                  "Sale AED",
-                                  "Profit AED",
-                                  "Due AED",
+                                  { label: "Sale / pc", numeric: true },
+                                  { label: "Cost AED", numeric: true },
+                                  { label: "Sale AED", numeric: true },
+                                  { label: "Profit AED", numeric: true },
+                                  { label: "Due AED", numeric: true },
                                 ]
                               : []),
-                            "",
+                            { label: "" },
                           ]
                         : resource === "expenses"
                           ? [
-                              "Date",
-                              "Category",
-                              "Description",
-                              "Warehouse",
-                              "Paid via",
-                              "Amount AED",
-                              "Status",
-                              "",
+                              { label: "Date" },
+                              { label: "Category" },
+                              { label: "Description" },
+                              { label: "Warehouse" },
+                              { label: "Paid via" },
+                              { label: "Amount AED", numeric: true },
+                              { label: "Status" },
+                              { label: "" },
                             ]
                           : [
-                              "Employee",
-                              "Warehouse",
-                              "Pay rate AED",
-                              "Accrued AED",
-                              "Salary paid AED",
-                              "Still due AED",
-                              "Advances AED",
-                              "",
+                              { label: "Employee" },
+                              { label: "Warehouse" },
+                              { label: "Pay rate AED", numeric: true },
+                              { label: "Accrued AED", numeric: true },
+                              { label: "Salary paid AED", numeric: true },
+                              { label: "Still due AED", numeric: true },
+                              { label: "Advances AED", numeric: true },
+                              { label: "" },
                             ]
                     ).map((h, i) => (
-                      <th key={i}>{h}</th>
+                      <th key={i} className={h.numeric ? "numeric" : undefined}>
+                        {h.label}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -1635,13 +1667,13 @@ export function SimpleWorkspace({
                           <strong>{r.name}</strong>
                         </td>
                         <td>{r.warehouse}</td>
-                        <td>
+                        <td className="numeric">
                           {number(r.received)} {unit(r.unit)}
                         </td>
-                        <td>
+                        <td className="numeric">
                           {number(r.delivered)} {unit(r.unit)}
                         </td>
-                        <td>
+                        <td className="numeric">
                           <strong>
                             {number(r.available)} {unit(r.unit)}
                           </strong>
@@ -1652,7 +1684,9 @@ export function SimpleWorkspace({
                             </small>
                           )}
                         </td>
-                        {can("finance.view") && <td>{money(r.value_aed)}</td>}
+                        {can("finance.view") && (
+                          <td className="numeric">{money(r.value_aed)}</td>
+                        )}
                         <td>
                           <div className="row-actions">
                             {can("operations.manage") &&
@@ -1689,7 +1723,7 @@ export function SimpleWorkspace({
                       <>
                         <td>{r.date}</td>
                         <td>
-                          {r.reference}
+                          <strong>{r.reference}</strong>
                           {r.cancelled && (
                             <small className="row-detail">Cancelled</small>
                           )}
@@ -1714,17 +1748,17 @@ export function SimpleWorkspace({
                         </td>
                         {can("finance.view") && (
                           <>
-                            <td>
+                            <td className="numeric">
                               {r.unit_sale_price == null
                                 ? "—"
                                 : money(r.unit_sale_price)}
                             </td>
-                            <td>
+                            <td className="numeric">
                               {r.net_stock_cost == null
                                 ? "—"
                                 : money(r.net_stock_cost)}
                             </td>
-                            <td>
+                            <td className="numeric">
                               {r.currency && r.currency !== "AED"
                                 ? r.currency + " "
                                 : ""}
@@ -1735,64 +1769,67 @@ export function SimpleWorkspace({
                                 </small>
                               )}
                             </td>
-                            <td>
+                            <td className="numeric">
                               {r.gross_profit == null
                                 ? "—"
                                 : money(r.gross_profit)}
                             </td>
-                            <td>
+                            <td className="numeric">
                               {r.amount_due == null ? "—" : money(r.amount_due)}
                             </td>
                           </>
                         )}
                         <td>
-                          {r.source === "simple" &&
-                            can("finance.post") &&
-                            Number(r.amount_due) > 0 && (
+                          <div className="row-actions">
+                            {r.source === "simple" &&
+                              !r.cancelled &&
+                              can("finance.post") &&
+                              Number(r.amount_due) > 0 && (
+                                <Button
+                                  secondary
+                                  onClick={() => action("payment", r)}
+                                >
+                                  Record payment
+                                </Button>
+                              )}
+                            {r.source === "simple" && can("finance.view") && (
                               <Button
                                 secondary
-                                onClick={() => action("payment", r)}
+                                onClick={() => setPaymentHistory(r)}
                               >
-                                Record payment
+                                Payments
                               </Button>
                             )}
-                          {r.source === "simple" && can("finance.view") && (
-                            <Button
-                              secondary
-                              onClick={() => setPaymentHistory(r)}
-                            >
-                              Payments
-                            </Button>
-                          )}
-                          {r.source === "simple" && can("finance.view") && (
-                            <a
-                              className="export-link"
-                              href={"/api/simple/export/invoice/pdf?id=" + r.id}
-                            >
-                              Invoice PDF
-                            </a>
-                          )}
-                          {r.source === "simple" &&
-                            !r.cancelled &&
-                            can("finance.reverse") &&
-                            can("operations.manage") && (
-                              <div className="row-actions">
-                                <Button
-                                  secondary
-                                  onClick={() => openDaily("return", r)}
-                                >
-                                  Return
-                                </Button>
-                                <Button
-                                  secondary
-                                  onClick={() =>
-                                    openDaily("cancel-delivery", r)
-                                  }
-                                >
-                                  <span className="danger-text">Cancel delivery / Delete</span>
-                                </Button>
-                              </div>
+                            {r.source === "simple" && can("finance.view") && (
+                              <a
+                                className="export-link"
+                                href={"/api/simple/export/invoice/pdf?id=" + r.id}
+                              >
+                                Invoice PDF
+                              </a>
                             )}
+                            {r.source === "simple" &&
+                              !r.cancelled &&
+                              can("finance.reverse") &&
+                              can("operations.manage") && (
+                                <>
+                                  <Button
+                                    secondary
+                                    onClick={() => openDaily("return", r)}
+                                  >
+                                    Return
+                                  </Button>
+                                  <Button
+                                    secondary
+                                    onClick={() =>
+                                      openDaily("cancel-delivery", r)
+                                    }
+                                  >
+                                    <span className="danger-text">Cancel delivery / Delete</span>
+                                  </Button>
+                                </>
+                              )}
+                          </div>
                         </td>
                       </>
                     ) : resource === "expenses" ? (
@@ -1802,19 +1839,67 @@ export function SimpleWorkspace({
                         <td>{r.description}</td>
                         <td>{r.warehouse ?? "Company"}</td>
                         <td>{r.payment_account ?? "—"}</td>
-                        <td>{money(r.amount)}</td>
-                        <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
+                        <td className="numeric">
+                          {money(r.amount)}
+                          {!r.cancelled && Number(r.amount_due) > 0 && (
+                            <small className="row-detail">
+                              Due AED {money(r.amount_due)}
+                            </small>
+                          )}
+                        </td>
                         <td>
-                          {!r.cancelled &&
-                            r.can_cancel &&
-                            can("finance.reverse") && (
+                          <span
+                            className={
+                              "status-badge " +
+                              (r.cancelled
+                                ? "neutral"
+                                : Number(r.amount_due) > 0
+                                  ? Number(r.paid_amount ?? 0) > 0
+                                    ? "warning"
+                                    : "pending"
+                                  : "complete")
+                            }
+                          >
+                            {r.cancelled
+                              ? "Cancelled"
+                              : Number(r.amount_due) > 0
+                                ? Number(r.paid_amount ?? 0) > 0
+                                  ? "Partial"
+                                  : "Unpaid"
+                                : "Paid"}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            {!r.cancelled &&
+                              Number(r.amount_due) > 0 &&
+                              can("finance.post") && (
+                                <Button
+                                  secondary
+                                  onClick={() => openDaily("expense-payment", r)}
+                                >
+                                  Pay expense
+                                </Button>
+                              )}
+                            {r.source === "expense" && can("finance.view") && (
                               <Button
                                 secondary
-                                onClick={() => openDaily("cancel", r)}
+                                onClick={() => setExpensePaymentHistory(r)}
                               >
-                                <span className="danger-text">Correct / Delete</span>
+                                Payments
                               </Button>
                             )}
+                            {!r.cancelled &&
+                              r.can_cancel &&
+                              can("finance.reverse") && (
+                                <Button
+                                  secondary
+                                  onClick={() => openDaily("cancel", r)}
+                                >
+                                  <span className="danger-text">Correct / Delete</span>
+                                </Button>
+                              )}
+                          </div>
                         </td>
                       </>
                     ) : (
@@ -1830,13 +1915,13 @@ export function SimpleWorkspace({
                           {!r.job_title && !r.active && <small> · Inactive</small>}
                         </td>
                         <td>{r.warehouse}</td>
-                        <td>
+                        <td className="numeric">
                           {money(r.rate)} / {r.payment_basis}
                         </td>
-                        <td>{money(r.accrued)}</td>
-                        <td>{money(r.paid)}</td>
-                        <td>{money(r.payable)}</td>
-                        <td>{money(r.advances)}</td>
+                        <td className="numeric">{money(r.accrued)}</td>
+                        <td className="numeric">{money(r.paid)}</td>
+                        <td className="numeric">{money(r.payable)}</td>
+                        <td className="numeric">{money(r.advances)}</td>
                         <td>
                           <div className="row-actions">
                             <Button
@@ -1870,13 +1955,86 @@ export function SimpleWorkspace({
                   </tr>
                 ))}
               </tbody>
+              {resource === "stock" &&
+                can("finance.view") &&
+                filtered.length > 0 && (
+                  <tfoot>
+                    <tr>
+                      <td colSpan={5}>
+                        <strong>Total stock value</strong>
+                      </td>
+                      <td className="numeric">
+                        <strong>
+                          AED{" "}
+                          {money(
+                            filtered.reduce(
+                              (acc, r) => acc + Number(r.value_aed ?? 0),
+                              0,
+                            ),
+                          )}
+                        </strong>
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
+              {resource === "salaries" && filtered.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td colSpan={3}>
+                      <strong>Totals ({filtered.length} staff)</strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          filtered.reduce(
+                            (acc, r) => acc + Number(r.accrued ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          filtered.reduce(
+                            (acc, r) => acc + Number(r.paid ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          filtered.reduce(
+                            (acc, r) => acc + Number(r.payable ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          filtered.reduce(
+                            (acc, r) => acc + Number(r.advances ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
+              )}
               {resource === "expenses" && filtered.length > 0 && (
                 <tfoot>
                   <tr>
                     <td colSpan={5}>
                       <strong>Filtered total (active)</strong>
                     </td>
-                    <td>
+                    <td className="numeric">
                       <strong>
                         AED{" "}
                         {money(
@@ -1909,6 +2067,16 @@ export function SimpleWorkspace({
           context={context}
           query={query}
           close={() => setPaymentHistory(null)}
+          changed={() => changed("Payment corrected.")}
+        />
+      )}
+      {expensePaymentHistory && (
+        <PaymentHistory
+          type="expense"
+          row={expensePaymentHistory}
+          context={context}
+          query={query}
+          close={() => setExpensePaymentHistory(null)}
           changed={() => changed("Payment corrected.")}
         />
       )}
@@ -2756,8 +2924,12 @@ function DailyPickupModal({
       },
     ]);
   };
-  const removeLine = (idx: number) => {
-    setLines((prev) => prev.filter((_, i) => i !== idx));
+  const clearPrimaryLine = (idx: number) => {
+    setLines((prev) =>
+      prev.map((line, i) =>
+        i === idx ? { ...line, quantity: "", note: "" } : line,
+      ),
+    );
   };
   const lineTotal = (line: PickupLine) => {
     const q = Number(line.quantity || 0);
@@ -2865,7 +3037,7 @@ function DailyPickupModal({
   };
 
   return (
-    <Modal title="Daily facility pickup" onClose={close}>
+    <Modal title="Daily facility pickup" wide onClose={close}>
       <form onSubmit={submit}>
         <div className="modal-body">
           <p className="modal-subtitle">
@@ -3017,119 +3189,144 @@ function DailyPickupModal({
             </div>
           )}
           <div className="pickup-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Skin category</th>
-                  <th>Pieces</th>
-                  {can("finance.post") && <th>Buy price / pc (AED)</th>}
-                  <th>Grade / note</th>
-                  {can("finance.post") && <th>Line total AED</th>}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((line, idx) => {
-                  const firstIndexForSkin = lines.findIndex(
-                    (l) => l.skin === line.skin,
-                  );
-                  const isFirstOfSkin = idx === firstIndexForSkin;
-                  return (
-                    <tr key={line.id}>
-                      <td>
-                        {line.primary ? (
-                          <strong>{line.skin}</strong>
-                        ) : (
-                          <select
-                            aria-label={`Skin category line ${idx + 1}`}
-                            value={line.skin}
-                            onChange={(e) =>
-                              updateLine(idx, "skin", e.target.value)
-                            }
-                          >
-                            {SKIN_CATEGORIES.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </td>
-                      <td>
-                        <input
-                          aria-label={
-                            isFirstOfSkin
-                              ? `${line.skin} pieces`
-                              : `${line.skin} pieces line ${idx + 1}`
-                          }
-                          type="number"
-                          step="1"
-                          min="0"
-                          placeholder="0"
-                          value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(idx, "quantity", e.target.value)
-                          }
-                        />
-                      </td>
-                      {can("finance.post") && (
-                        <td>
+            <div className="pickup-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th className="col-skin">Skin category</th>
+                    <th className="col-qty">Pieces</th>
+                    {can("finance.post") && (
+                      <th className="col-price">Buy price / pc</th>
+                    )}
+                    <th className="col-note">Grade / note</th>
+                    {can("finance.post") && (
+                      <th className="col-total numeric">Line total AED</th>
+                    )}
+                    <th className="col-actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((line, idx) => {
+                    const firstIndexForSkin = lines.findIndex(
+                      (l) => l.skin === line.skin,
+                    );
+                    const isFirstOfSkin = idx === firstIndexForSkin;
+                    return (
+                      <tr key={line.id}>
+                        <td className="col-skin">
+                          {line.primary ? (
+                            <strong>{line.skin}</strong>
+                          ) : (
+                            <select
+                              aria-label={`Skin category line ${idx + 1}`}
+                              value={line.skin}
+                              onChange={(e) =>
+                                updateLine(idx, "skin", e.target.value)
+                              }
+                            >
+                              {SKIN_CATEGORIES.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </td>
+                        <td className="col-qty">
                           <input
                             aria-label={
                               isFirstOfSkin
-                                ? `${line.skin} purchase price`
-                                : `${line.skin} purchase price line ${idx + 1}`
+                                ? `${line.skin} pieces`
+                                : `${line.skin} pieces line ${idx + 1}`
                             }
                             type="number"
-                            step="0.01"
+                            step="1"
                             min="0"
-                            placeholder="0.00"
-                            value={line.unitPrice}
+                            placeholder="0"
+                            value={line.quantity}
                             onChange={(e) =>
-                              updateLine(idx, "unitPrice", e.target.value)
+                              updateLine(idx, "quantity", e.target.value)
                             }
                           />
                         </td>
-                      )}
-                      <td>
-                        <input
-                          aria-label={`${line.skin} note line ${idx + 1}`}
-                          type="text"
-                          placeholder="Optional"
-                          value={line.note}
-                          onChange={(e) =>
-                            updateLine(idx, "note", e.target.value)
-                          }
-                        />
-                      </td>
-                      {can("finance.post") && <td>{money(lineTotal(line))}</td>}
-                      <td>
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            title={`Split ${line.skin} at another price`}
-                            onClick={() => splitLine(idx)}
-                          >
-                            <Plus size={12} /> Split
-                          </button>
-                          {!line.primary && (
+                        {can("finance.post") && (
+                          <td className="col-price">
+                            <input
+                              aria-label={
+                                isFirstOfSkin
+                                  ? `${line.skin} purchase price`
+                                  : `${line.skin} purchase price line ${idx + 1}`
+                              }
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="0.00"
+                              value={line.unitPrice}
+                              onChange={(e) =>
+                                updateLine(idx, "unitPrice", e.target.value)
+                              }
+                            />
+                          </td>
+                        )}
+                        <td className="col-note">
+                          <input
+                            aria-label={`${line.skin} note line ${idx + 1}`}
+                            type="text"
+                            placeholder="Optional"
+                            value={line.note}
+                            onChange={(e) =>
+                              updateLine(idx, "note", e.target.value)
+                            }
+                          />
+                        </td>
+                        {can("finance.post") && (
+                          <td className="col-total numeric">
+                            {money(lineTotal(line))}
+                          </td>
+                        )}
+                        <td className="col-actions">
+                          <div className="row-actions">
                             <button
                               type="button"
-                              className="mini-btn danger"
-                              aria-label="Remove line"
-                              onClick={() => removeLine(idx)}
+                              className="mini-btn"
+                              title={`Split ${line.skin} at another price`}
+                              onClick={() => splitLine(idx)}
                             >
-                              <X size={12} />
+                              <Plus size={12} /> Split
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                            {!line.primary ? (
+                              <button
+                                type="button"
+                                className="mini-btn danger"
+                                aria-label="Remove line"
+                                onClick={() =>
+                                  setLines((prev) =>
+                                    prev.filter((_, i) => i !== idx),
+                                  )
+                                }
+                              >
+                                <X size={12} /> Remove
+                              </button>
+                            ) : (
+                              (line.quantity || line.note) && (
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  aria-label={`Clear ${line.skin}`}
+                                  onClick={() => clearPrimaryLine(idx)}
+                                >
+                                  Clear
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             <div className="pickup-table-actions">
               <button type="button" className="mini-btn" onClick={addLine}>
                 <Plus size={13} /> Add another price line
@@ -3400,8 +3597,23 @@ function DailyDeliveryModal({
     }
   };
 
+  const splitDeliveryLine = (idx: number) => {
+    setLines((prev) => {
+      const target = prev[idx];
+      const copy: DeliveryLine = {
+        id: makeUuid(),
+        stock_key: target.stock_key,
+        quantity: "",
+        weight_kg: "",
+        unitPrice: "",
+        note: "",
+      };
+      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
+    });
+  };
+
   return (
-    <Modal title="Record delivery / export" onClose={close}>
+    <Modal title="Record delivery / export" wide onClose={close}>
       <form onSubmit={submit}>
         <div className="modal-body">
           <p className="modal-subtitle">
@@ -3558,124 +3770,144 @@ function DailyDeliveryModal({
             </div>
           )}
           <div className="pickup-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Stock item</th>
-                  <th>Qty</th>
-                  {can("finance.post") && <th>Sale price / pc (AED)</th>}
-                  <th>Grade / note</th>
-                  {can("finance.post") && <th>Line total AED</th>}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((line, idx) => {
-                  const sel = stockChoices.find((s) => s.key === line.stock_key);
-                  return (
-                    <tr key={line.id}>
-                      <td>
-                        <select
-                          aria-label={
-                            idx === 0 ? "Stock item" : `Stock item ${idx + 1}`
-                          }
-                          value={line.stock_key}
-                          onChange={(e) =>
-                            updateLine(idx, "stock_key", e.target.value)
-                          }
-                        >
-                          <option value="">Choose stock…</option>
-                          {stockChoices.map((s) => (
-                            <option key={s.key} value={s.key}>
-                              {s.name} · {number(s.available)}{" "}
-                              {unit(s.unit, s.available)}
-                            </option>
-                          ))}
-                        </select>
-                        {sel?.key.startsWith("batch:") && (
-                          <input
-                            aria-label="Delivered weight kg"
-                            type="number"
-                            step="0.001"
-                            min="0"
-                            placeholder="Weight kg"
-                            value={line.weight_kg}
-                            onChange={(e) =>
-                              updateLine(idx, "weight_kg", e.target.value)
+            <div className="pickup-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th className="col-skin">Stock item</th>
+                    <th className="col-qty">Qty</th>
+                    {can("finance.post") && (
+                      <th className="col-price">Sale price / pc</th>
+                    )}
+                    <th className="col-note">Grade / note</th>
+                    {can("finance.post") && (
+                      <th className="col-total numeric">Line total AED</th>
+                    )}
+                    <th className="col-actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((line, idx) => {
+                    const sel = stockChoices.find((s) => s.key === line.stock_key);
+                    return (
+                      <tr key={line.id}>
+                        <td className="col-skin">
+                          <select
+                            aria-label={
+                              idx === 0 ? "Stock item" : `Stock item ${idx + 1}`
                             }
-                            style={{ marginTop: 6 }}
-                          />
-                        )}
-                      </td>
-                      <td>
-                        <input
-                          aria-label={
-                            idx === 0
-                              ? "Quantity delivered"
-                              : `Quantity delivered ${idx + 1}`
-                          }
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0"
-                          value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(idx, "quantity", e.target.value)
-                          }
-                        />
-                      </td>
-                      {can("finance.post") && (
-                        <td>
+                            value={line.stock_key}
+                            onChange={(e) =>
+                              updateLine(idx, "stock_key", e.target.value)
+                            }
+                          >
+                            <option value="">Choose stock…</option>
+                            {stockChoices.map((s) => (
+                              <option key={s.key} value={s.key}>
+                                {s.name} · {number(s.available)}{" "}
+                                {unit(s.unit, s.available)}
+                              </option>
+                            ))}
+                          </select>
+                          {sel?.key.startsWith("batch:") && (
+                            <input
+                              aria-label="Delivered weight kg"
+                              type="number"
+                              step="0.001"
+                              min="0"
+                              placeholder="Weight kg"
+                              value={line.weight_kg}
+                              onChange={(e) =>
+                                updateLine(idx, "weight_kg", e.target.value)
+                              }
+                              style={{ marginTop: 6 }}
+                            />
+                          )}
+                        </td>
+                        <td className="col-qty">
                           <input
                             aria-label={
                               idx === 0
-                                ? "Sale price / piece (AED)"
-                                : `Sale price / piece (AED) ${idx + 1}`
+                                ? "Quantity delivered"
+                                : `Quantity delivered ${idx + 1}`
                             }
                             type="number"
-                            step="0.01"
+                            step="any"
                             min="0"
-                            placeholder="0.00"
-                            value={line.unitPrice}
+                            placeholder="0"
+                            value={line.quantity}
                             onChange={(e) =>
-                              updateLine(idx, "unitPrice", e.target.value)
+                              updateLine(idx, "quantity", e.target.value)
                             }
                           />
                         </td>
-                      )}
-                      <td>
-                        <input
-                          aria-label={`Delivery note ${idx + 1}`}
-                          type="text"
-                          placeholder="Optional"
-                          value={line.note}
-                          onChange={(e) =>
-                            updateLine(idx, "note", e.target.value)
-                          }
-                        />
-                      </td>
-                      {can("finance.post") && <td>{money(lineSale(line))}</td>}
-                      <td>
-                        {lines.length > 1 && (
-                          <button
-                            type="button"
-                            className="mini-btn danger"
-                            aria-label="Remove delivery line"
-                            onClick={() =>
-                              setLines((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
-                            }
-                          >
-                            <X size={12} />
-                          </button>
+                        {can("finance.post") && (
+                          <td className="col-price">
+                            <input
+                              aria-label={
+                                idx === 0
+                                  ? "Sale price / piece (AED)"
+                                  : `Sale price / piece (AED) ${idx + 1}`
+                              }
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="0.00"
+                              value={line.unitPrice}
+                              onChange={(e) =>
+                                updateLine(idx, "unitPrice", e.target.value)
+                              }
+                            />
+                          </td>
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        <td className="col-note">
+                          <input
+                            aria-label={`Delivery note ${idx + 1}`}
+                            type="text"
+                            placeholder="Optional"
+                            value={line.note}
+                            onChange={(e) =>
+                              updateLine(idx, "note", e.target.value)
+                            }
+                          />
+                        </td>
+                        {can("finance.post") && (
+                          <td className="col-total numeric">
+                            {money(lineSale(line))}
+                          </td>
+                        )}
+                        <td className="col-actions">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              title="Split at another sale price"
+                              onClick={() => splitDeliveryLine(idx)}
+                            >
+                              <Plus size={12} /> Split
+                            </button>
+                            {lines.length > 1 && (
+                              <button
+                                type="button"
+                                className="mini-btn danger"
+                                aria-label="Remove delivery line"
+                                onClick={() =>
+                                  setLines((prev) =>
+                                    prev.filter((_, i) => i !== idx),
+                                  )
+                                }
+                              >
+                                <X size={12} /> Remove
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             <div className="pickup-table-actions">
               <button
                 type="button"

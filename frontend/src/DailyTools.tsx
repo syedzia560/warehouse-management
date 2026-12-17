@@ -130,7 +130,7 @@ export function DailyAction({
       ...(Number(row.paid_amount ?? 0) > 0 ? [funding] : []),
     );
   else if (kind === "cancel") fields.push(field("reason", "Reason"));
-  else if (kind === "purchase-payment")
+  else if (kind === "purchase-payment" || kind === "expense-payment")
     fields.push(field("amount", "Amount paid AED", "amount"), funding);
   else if (kind === "bank-unmatch") fields.push(field("reason", "Reason"));
   else if (kind === "statement-check")
@@ -179,6 +179,8 @@ export function DailyAction({
         url = "/simple/corrections/" + row.source + "/" + row.id;
       if (kind === "purchase-payment")
         url = "/simple/purchases/" + row.id + "/payment";
+      if (kind === "expense-payment")
+        url = "/simple/expenses/" + row.id + "/payment";
       if (kind === "statement-check") url = "/simple/statement-check";
       if (kind === "bank-unmatch")
         url = "/simple/cashbook/" + row.id + "/unmatch";
@@ -236,7 +238,9 @@ export function DailyAction({
                     ? "Remove statement match"
                     : kind === "statement-check"
                       ? "Compare statement balance"
-                      : "Pay supplier"
+                      : kind === "expense-payment"
+                        ? "Pay expense"
+                        : "Pay supplier"
       }
       onClose={close}
     >
@@ -321,7 +325,11 @@ export function EmployeeHistory({
   return (
     <>
       {!action && (
-        <Modal title={employee.name + " · salary history"} onClose={close}>
+        <Modal
+          title={employee.name + " · salary history"}
+          wide
+          onClose={close}
+        >
           <div className="modal-body">
             {error && <p className="error">{error}</p>}
             <p>
@@ -348,7 +356,7 @@ export function EmployeeHistory({
                   <tr>
                     <th>Date</th>
                     <th>Entry</th>
-                    <th>Amount AED</th>
+                    <th className="numeric">Amount AED</th>
                     <th>Status</th>
                     <th />
                   </tr>
@@ -358,7 +366,7 @@ export function EmployeeHistory({
                     <tr key={r.source + ":" + r.id}>
                       <td>{r.date}</td>
                       <td>{r.description}</td>
-                      <td>{money(r.amount)}</td>
+                      <td className="numeric">{money(r.amount)}</td>
                       <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                       <td>
                         {!r.cancelled &&
@@ -544,53 +552,7 @@ export function DailyTools({
         </div>
       </div>
       <div className="daily-filters">
-        {!["customer-balances", "supplier-balances", "history"].includes(
-          resource,
-        ) && (
-          <>
-            <div className="period-presets" role="group" aria-label="Period range">
-              {[
-                ["1m", "1 month"],
-                ["2m", "2 months"],
-                ["4m", "4 months"],
-                ["all", "All time"],
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={preset === id ? "selected" : ""}
-                  onClick={() => applyPreset(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <label>
-              From
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => {
-                  setPreset("");
-                  setFrom(e.target.value);
-                }}
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="date"
-                value={to}
-                min={from || undefined}
-                onChange={(e) => {
-                  setPreset("");
-                  setTo(e.target.value);
-                }}
-              />
-            </label>
-          </>
-        )}
-        {resource === "history" && (
+        {!["customer-balances", "supplier-balances"].includes(resource) && (
           <>
             <div className="period-presets" role="group" aria-label="Period range">
               {[
@@ -685,45 +647,53 @@ export function DailyTools({
                 <tr>
                   {(resource === "purchases"
                     ? [
-                        "Date",
-                        "Reference / facility",
-                        "Items",
-                        "Invoice",
-                        "Amount AED",
-                        "Paid AED",
-                        "Due AED",
-                        "Account",
-                        "Status",
-                        "",
+                        { label: "Date" },
+                        { label: "Reference / facility" },
+                        { label: "Items" },
+                        { label: "Invoice" },
+                        { label: "Amount AED", numeric: true },
+                        { label: "Paid AED", numeric: true },
+                        { label: "Due AED", numeric: true },
+                        { label: "Account" },
+                        { label: "Status" },
+                        { label: "" },
                       ]
                     : resource === "customer-balances"
                       ? [
-                          "Customer",
-                          "Net sales AED",
-                          "Net paid AED",
-                          "Still due AED",
+                          { label: "Customer" },
+                          { label: "Net sales AED", numeric: true },
+                          { label: "Net paid AED", numeric: true },
+                          { label: "Still due AED", numeric: true },
                         ]
                       : resource === "supplier-balances"
                         ? [
-                            "Facility / supplier",
-                            "Pickups",
-                            "Purchased AED",
-                            "Paid AED",
-                            "Still due AED",
+                            { label: "Facility / supplier" },
+                            { label: "Pickups", numeric: true },
+                            { label: "Purchased AED", numeric: true },
+                            { label: "Paid AED", numeric: true },
+                            { label: "Still due AED", numeric: true },
                           ]
                         : resource === "cashbook"
                           ? [
-                              "Date",
-                              "Account",
-                              "Description",
-                              "Money in AED",
-                              "Money out AED",
-                              "Statement reference",
-                              "",
+                              { label: "Date" },
+                              { label: "Account" },
+                              { label: "Description" },
+                              { label: "Money in AED", numeric: true },
+                              { label: "Money out AED", numeric: true },
+                              { label: "Statement reference" },
+                              { label: "" },
                             ]
-                          : ["Date", "Action", "Source", "Reason", ""]
+                          : [
+                              { label: "Date" },
+                              { label: "Action" },
+                              { label: "Source" },
+                              { label: "Reason" },
+                              { label: "" },
+                            ]
                   ).map((h, i) => (
-                    <th key={i}>{h}</th>
+                    <th key={i} className={h.numeric ? "numeric" : undefined}>
+                      {h.label}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -764,9 +734,9 @@ export function DailyTools({
                           )}
                         </td>
                         <td>{r.invoice_reference ?? "—"}</td>
-                        <td>{money(r.amount)}</td>
-                        <td>{money(r.paid_amount ?? 0)}</td>
-                        <td>{money(r.amount_due)}</td>
+                        <td className="numeric">{money(r.amount)}</td>
+                        <td className="numeric">{money(r.paid_amount ?? 0)}</td>
+                        <td className="numeric">{money(r.amount_due)}</td>
                         <td>{r.payment_account ?? "—"}</td>
                         <td>
                           <span
@@ -826,19 +796,21 @@ export function DailyTools({
                     ) : resource === "customer-balances" ? (
                       <>
                         <td>{r.customer}</td>
-                        <td>{money(r.net_sales)}</td>
-                        <td>{money(r.net_paid)}</td>
-                        <td>{money(r.amount_due)}</td>
+                        <td className="numeric">{money(r.net_sales)}</td>
+                        <td className="numeric">{money(r.net_paid)}</td>
+                        <td className="numeric">
+                          <strong>{money(r.amount_due)}</strong>
+                        </td>
                       </>
                     ) : resource === "supplier-balances" ? (
                       <>
                         <td>
                           <strong>{r.supplier}</strong>
                         </td>
-                        <td>{r.pickups_count}</td>
-                        <td>{money(r.total_purchased)}</td>
-                        <td>{money(r.total_paid)}</td>
-                        <td>
+                        <td className="numeric">{r.pickups_count}</td>
+                        <td className="numeric">{money(r.total_purchased)}</td>
+                        <td className="numeric">{money(r.total_paid)}</td>
+                        <td className="numeric">
                           <strong>{money(r.amount_due)}</strong>
                         </td>
                       </>
@@ -850,8 +822,8 @@ export function DailyTools({
                           <strong>{r.reference}</strong>
                           <small className="row-detail">{r.description}</small>
                         </td>
-                        <td>{money(r.debit)}</td>
-                        <td>{money(r.credit)}</td>
+                        <td className="numeric">{money(r.debit)}</td>
+                        <td className="numeric">{money(r.credit)}</td>
                         <td>{r.statement_reference ?? "Unmatched"}</td>
                         <td>
                           {r.statement_reference && can("finance.post") && (
@@ -894,6 +866,144 @@ export function DailyTools({
                   </tr>
                 ))}
               </tbody>
+              {resource === "purchases" && rows.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}>
+                      <strong>Active purchases total</strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + (r.cancelled ? 0 : Number(r.amount ?? 0)),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc +
+                              (r.cancelled ? 0 : Number(r.paid_amount ?? 0)),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc +
+                              (r.cancelled ? 0 : Number(r.amount_due ?? 0)),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td colSpan={3} />
+                  </tr>
+                </tfoot>
+              )}
+              {resource === "customer-balances" && rows.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td>
+                      <strong>Combined total</strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + Number(r.net_sales ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + Number(r.net_paid ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + Number(r.amount_due ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+              {resource === "supplier-balances" && rows.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td>
+                      <strong>Combined total</strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {rows.reduce(
+                          (acc: number, r: Row) =>
+                            acc + Number(r.pickups_count ?? 0),
+                          0,
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + Number(r.total_purchased ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + Number(r.total_paid ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        {money(
+                          rows.reduce(
+                            (acc: number, r: Row) =>
+                              acc + Number(r.amount_due ?? 0),
+                            0,
+                          ),
+                        )}
+                      </strong>
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           )}
           {!loading && !rows.length && (
@@ -982,7 +1092,11 @@ export function PaymentHistory({
       }}
     />
   ) : (
-    <Modal title={(row.reference ?? "Record") + " · payments"} onClose={close}>
+    <Modal
+      title={(row.reference ?? "Record") + " · payments"}
+      wide
+      onClose={close}
+    >
       <div className="modal-body">
         {error && <p className="error">{error}</p>}
         <p className="muted">
@@ -996,7 +1110,7 @@ export function PaymentHistory({
                 <th>Date</th>
                 <th>Type</th>
                 <th>Account</th>
-                <th>Amount AED</th>
+                <th className="numeric">Amount AED</th>
                 <th>Status</th>
                 <th />
               </tr>
@@ -1007,7 +1121,7 @@ export function PaymentHistory({
                   <td>{r.date}</td>
                   <td>{r.description}</td>
                   <td>{r.account ?? "—"}</td>
-                  <td>{money(r.amount)}</td>
+                  <td className="numeric">{money(r.amount)}</td>
                   <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                   <td>
                     {r.can_cancel !== false &&

@@ -122,6 +122,32 @@ class PhaseOneTest extends TestCase
         $this->actingAs($u->fresh())->withSession(['auth_version' => 1])->getJson('/api/dashboard')->assertUnauthorized();
     }
 
+    public function test_admin_can_optionally_reset_user_password_without_blanking_it_when_omitted(): void
+    {
+        $u = $this->newUser();
+        $this->actingAs($this->owner)->patchJson('/api/users/'.$u->id, [
+            'name' => $u->name,
+            'email' => $u->email,
+            'role_id' => $u->role_id,
+            'active' => true,
+            'password' => '',
+        ])->assertOk();
+        $this->postJson('/api/logout')->assertOk();
+        $this->login($u, 'EmployeePassword123')->assertOk();
+
+        $this->postJson('/api/logout')->assertOk();
+        $this->actingAs($this->owner)->patchJson('/api/users/'.$u->id, [
+            'name' => $u->name,
+            'email' => $u->email,
+            'role_id' => $u->role_id,
+            'active' => true,
+            'password' => 'NewSecret123',
+        ])->assertOk();
+        $this->postJson('/api/logout')->assertOk();
+        $this->login($u, 'EmployeePassword123')->assertUnprocessable();
+        $this->login($u, 'NewSecret123')->assertOk();
+    }
+
     public function test_self_deactivation_and_last_owner_removal_are_prevented(): void
     {
         $this->patchJson('/api/users/'.$this->owner->id, ['name' => $this->owner->name, 'email' => $this->owner->email, 'role_id' => $this->owner->role_id, 'active' => false])->assertStatus(409);

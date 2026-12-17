@@ -90,7 +90,7 @@ class AccessController extends Controller
     public function updateUser(Request $r, int $id)
     {
         $company = $this->company($r);
-        $d = $r->validate(['name' => 'required|string|max:255', 'email' => ['required', 'email', 'max:255', Rule::unique('users')->ignore($id)], 'role_id' => ['required', 'integer', $this->roleRule($company)], 'active' => 'required|boolean', ...$this->warehouseRules($company)]);
+        $d = $r->validate(['name' => 'required|string|max:255', 'email' => ['required', 'email', 'max:255', Rule::unique('users')->ignore($id)], 'password' => ['nullable', 'string', 'min:6', 'max:72', new PasswordBytes], 'role_id' => ['required', 'integer', $this->roleRule($company)], 'active' => 'required|boolean', ...$this->warehouseRules($company)]);
         $this->enforceStrictWarehouseScope($d);
         DB::transaction(function () use ($r, $company, $id, $d) {
             DB::table('companies')->where('id', $company)->lockForUpdate()->first();
@@ -100,18 +100,27 @@ class AccessController extends Controller
             if ($u->active && $u->role_id === $owner && (! $d['active'] || (int) $d['role_id'] !== $owner)) {
                 abort_if(User::where('company_id', $company)->where('role_id', $owner)->where('active', true)->count() <= 1, 409, 'At least one active Owner must remain.');
             }
+            $passwordReset = isset($d['password']) && $d['password'] !== '';
             $accessChanged = (array_key_exists('all_warehouses', $d) && $u->all_warehouses !== $d['all_warehouses']) || (array_key_exists('warehouse_ids', $d) && collect($d['warehouse_ids'])->map(fn ($i) => (int) $i)->sort()->values()->all() !== DB::table('user_warehouses')->where('user_id', $u->id)->orderBy('warehouse_id')->pluck('warehouse_id')->all());
-            $changed = $accessChanged || $u->email !== $d['email'] || $u->role_id !== (int) $d['role_id'] || $u->active !== $d['active'];
+            $changed = $accessChanged || $passwordReset || $u->email !== $d['email'] || $u->role_id !== (int) $d['role_id'] || $u->active !== $d['active'];
             if ($changed) {
                 $u->auth_version++;
                 DB::table('sessions')->where('user_id', $u->id)->delete();
             }
-            $u->fill(collect($d)->except(['all_warehouses', 'warehouse_ids'])->all());
+            $fillData = collect($d)->except(['all_warehouses', 'warehouse_ids', 'password'])->all();
+            if ($passwordReset) {
+                $fillData['password'] = $d['password'];
+            }
+            $u->fill($fillData);
             $this->assignWarehouses($u, $d);
             if ($changed && $u->id === $r->user()->id) {
                 $r->session()->put('auth_version', $u->auth_version);
             }
-            Audit::record('access_updated', 'users', $id, ['fields' => array_keys($d)]);
+            $auditFields = array_values(array_diff(array_keys($d), ['password']));
+            if ($passwordReset) {
+                $auditFields[] = 'password_reset';
+            }
+            Audit::record('access_updated', 'users', $id, ['fields' => $auditFields]);
             Inbox::send($id, $company, 'Account access updated', 'Your administrator updated your account details or access. Sign in again if requested.');
         });
 

@@ -294,11 +294,13 @@ export function Modal({
   children,
   onClose,
   drawer = false,
+  wide = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   drawer?: boolean;
+  wide?: boolean;
 }) {
   const dialog = useRef<HTMLElement>(null);
   const close = useRef(onClose);
@@ -378,7 +380,11 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={"modal" + (drawer ? " modal-drawer" : "")}
+        className={
+          "modal" +
+          (drawer ? " modal-drawer" : "") +
+          (wide && !drawer ? " modal-wide" : "")
+        }
       >
         <header>
           <div>

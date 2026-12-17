@@ -46,6 +46,7 @@ Route::prefix('api')->group(function () {
         Route::post('/simple/deliveries/{id}/payment', [SimpleController::class, 'payment']);
         Route::get('/simple/expenses', [SimpleController::class, 'expenses']);
         Route::post('/simple/expenses', [SimpleController::class, 'expense']);
+        Route::post('/simple/expenses/{id}/payment', [SimpleController::class, 'settleExpense']);
         Route::get('/simple/salaries', [SimpleController::class, 'salaries']);
         Route::post('/simple/salaries', [SimpleController::class, 'salary']);
         Route::get('/imports/{resource}/template/{format}', [ImportController::class, 'template']);

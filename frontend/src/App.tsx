@@ -1861,7 +1861,7 @@ function Records({
         />
       )}
       {detail && (
-        <Modal title={detail.reference} onClose={() => setDetail(null)}>
+        <Modal title={detail.reference} wide onClose={() => setDetail(null)}>
           <div className="modal-body">
             <p>{detail.description}</p>
             <div className="inline-info">

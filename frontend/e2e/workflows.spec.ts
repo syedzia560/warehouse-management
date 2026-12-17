@@ -276,7 +276,7 @@ test("daily purchases, supplier payments, stock use and customer returns remain 
   await d.getByLabel("Supplier invoice reference").fill(f.tag + "-INV");
   await d.getByRole("button", { name: "Save", exact: true }).click();
   await expect(d).not.toBeVisible();
-  await page.getByRole("button", { name: "Purchases", exact: true }).click();
+  await page.getByRole("button", { name: /^Purchases/ }).click();
   let purchase = page
     .getByRole("row")
     .filter({ hasText: f.tag + " Daily skins" });
@@ -433,6 +433,28 @@ test("unified split-price pickup records non-empty payments and multi-category d
     .getByRole("button", { name: "Split" })
     .nth(1)
     .click();
+  const dialogBox = await d.boundingBox();
+  const totalHeaderBox = await d
+    .getByRole("columnheader", { name: "Line total AED" })
+    .boundingBox();
+  const removeBtn = d.getByRole("button", { name: "Remove line" });
+  await expect(removeBtn).toBeVisible();
+  const removeBox = await removeBtn.boundingBox();
+  expect(dialogBox).not.toBeNull();
+  expect(totalHeaderBox).not.toBeNull();
+  expect(removeBox).not.toBeNull();
+  expect(totalHeaderBox!.x + totalHeaderBox!.width).toBeLessThanOrEqual(
+    dialogBox!.x + dialogBox!.width + 1,
+  );
+  expect(removeBox!.x + removeBox!.width).toBeLessThanOrEqual(
+    dialogBox!.x + dialogBox!.width + 1,
+  );
+  // Test adding and removing an accidental extra split line
+  await d.getByRole("button", { name: "Add another price line" }).click();
+  await expect(d.getByRole("button", { name: "Remove line" })).toHaveCount(2);
+  await d.getByRole("button", { name: "Remove line" }).nth(1).click();
+  await expect(d.getByRole("button", { name: "Remove line" })).toHaveCount(1);
+
   await d.getByLabel(/Cow pieces line/).fill("4");
   await d.getByLabel(/Cow purchase price line/).fill("7.00");
   await d.getByRole("button", { name: "Save pickup", exact: true }).click();
@@ -442,7 +464,7 @@ test("unified split-price pickup records non-empty payments and multi-category d
   await expect(page.getByRole("row").filter({ hasText: /^Cow/ })).toContainText(
     "7 pieces",
   );
-  await page.getByRole("button", { name: "Purchases", exact: true }).click();
+  await page.getByRole("button", { name: /^Purchases/ }).click();
   const pkpRow = page
     .getByRole("row")
     .filter({ hasText: f.tag + " Split Facility" });
@@ -483,6 +505,39 @@ test("credit expense, employee edit, and salary advance recovery work in Simple 
     .filter({ hasText: f.tag + " Chiller service" });
   await expect(expRow).toContainText("Accounts payable");
   await expect(expRow).toContainText("CoolTech");
+  await page.getByRole("button", { name: "Unpaid", exact: true }).click();
+  await expect(expRow).toBeVisible();
+  await expRow.getByRole("button", { name: "Pay expense", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByRole("button", { name: "Confirm & record", exact: true }).click();
+  await expect(d).not.toBeVisible();
+  await page.getByRole("button", { name: "All expenses" }).click();
+  await expect(expRow).toContainText("Paid");
+
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await page.getByRole("button", { name: "Record delivery", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByRole("button", { name: "Add another item" }).click();
+  const delDialogBox = await d.boundingBox();
+  const delRemove = d.getByRole("button", { name: "Remove delivery line" }).first();
+  await expect(delRemove).toBeVisible();
+  const delRemoveBox = await delRemove.boundingBox();
+  expect(delRemoveBox!.x + delRemoveBox!.width).toBeLessThanOrEqual(
+    delDialogBox!.x + delDialogBox!.width + 1,
+  );
+  await d.getByRole("button", { name: "Remove delivery line" }).nth(1).click();
+  await d.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: /^Users & access/ }).click();
+  await expect(page.getByRole("columnheader", { name: "Warehouse" })).toBeVisible();
+  const userRow = page.getByRole("row").filter({ hasText: f.accountant });
+  await expect(userRow).toBeVisible();
+  await expect(userRow).toContainText(f.tag + " Warehouse A");
+  await userRow.getByRole("button", { name: "Edit access", exact: true }).click();
+  d = page.getByRole("dialog");
+  await expect(d.getByLabel(/^New password/)).toBeVisible();
+  await d.getByRole("button", { name: "Cancel", exact: true }).click();
 
   await page.getByRole("button", { name: "Salaries", exact: true }).click();
   await page.getByRole("button", { name: "Add employee", exact: true }).click();

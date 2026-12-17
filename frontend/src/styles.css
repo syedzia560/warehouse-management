@@ -1319,6 +1319,15 @@ tbody tr:hover {
   font-size: 12.5px;
 }
 
+.row-actions .export-link {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .status-badge,
 .status {
   display: inline-flex;
@@ -1346,9 +1355,16 @@ tbody tr:hover {
 }
 
 .status-badge.pending,
+.status-badge.warning,
 .status.warning {
   background: var(--warning-bg);
   color: var(--warning-ink);
+}
+
+.status-badge.danger,
+.status.danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
 }
 
 .status-badge.neutral,
@@ -1537,8 +1553,23 @@ tbody tr:hover {
   width: 680px;
   max-width: 100%;
   max-height: calc(100dvh - 40px);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: var(--shadow-lg);
+}
+
+.modal.modal-wide {
+  width: 960px;
+  max-width: calc(100vw - 32px);
+}
+
+.modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .modal > header {
@@ -1547,6 +1578,7 @@ tbody tr:hover {
   align-items: center;
   padding: 18px 24px;
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .modal h2 {
@@ -1561,6 +1593,9 @@ tbody tr:hover {
 
 .modal-body {
   padding: 20px 24px;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .modal-subtitle {
@@ -1577,6 +1612,7 @@ tbody tr:hover {
   border-top: 1px solid var(--border);
   padding: 16px 24px;
   background: var(--soft);
+  flex-shrink: 0;
 }
 
 .form-grid {
@@ -1686,6 +1722,12 @@ tbody tr:hover {
   overflow: hidden;
 }
 
+.pickup-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .pickup-table table {
   width: 100%;
   border-collapse: collapse;
@@ -1693,15 +1735,63 @@ tbody tr:hover {
 
 .pickup-table th,
 .pickup-table td {
-  padding: 10px 12px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 13.5px;
+  font-size: 13px;
+  vertical-align: middle;
 }
 
-.pickup-table input {
+.pickup-table th {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pickup-table .col-skin {
+  width: 18%;
+  min-width: 130px;
+}
+
+.pickup-table .col-qty {
+  width: 13%;
+  min-width: 82px;
+}
+
+.pickup-table .col-price {
+  width: 16%;
+  min-width: 105px;
+}
+
+.pickup-table .col-note {
+  width: 21%;
+  min-width: 115px;
+}
+
+.pickup-table .col-total {
+  width: 14%;
+  min-width: 96px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.pickup-table .col-actions {
+  width: 18%;
+  min-width: 140px;
+  white-space: nowrap;
+}
+
+.pickup-table .row-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.pickup-table input,
+.pickup-table select {
   width: 100%;
-  min-width: 86px;
-  padding: 8px 10px;
+  min-width: 0;
+  min-height: 36px;
+  height: 36px;
+  padding: 6px 8px;
+  font-size: 13px;
   border: 1px solid var(--border-strong);
   border-radius: 7px;
   background: var(--panel);
@@ -3838,6 +3928,7 @@ tbody tr:hover {
   align-items: center;
   gap: 4px;
   padding: 5px 10px;
+  min-height: 32px;
   font-size: 12px;
   font-weight: 600;
   border-radius: 7px;
@@ -3853,9 +3944,15 @@ tbody tr:hover {
   color: var(--accent-ink);
 }
 
+.mini-btn.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+
 .mini-btn.danger:hover {
-  border-color: var(--danger);
-  color: var(--danger);
+  border-color: var(--danger-ink);
+  color: var(--danger-ink);
 }
 
 .line-breakdown {
@@ -3865,14 +3962,4 @@ tbody tr:hover {
   margin-top: 4px;
   font-size: 12px;
   color: var(--muted);
-}
-
-.pickup-table select {
-  width: 100%;
-  min-width: 130px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: var(--panel);
-  color: var(--ink);
 }
