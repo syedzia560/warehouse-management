@@ -603,3 +603,97 @@ test("credit expense, employee edit, and salary advance recovery work in Simple 
   await expect(d).not.toBeVisible();
   await expect(empRow).toContainText("160.00");
 });
+
+test("multi-document uploads work on expenses and daily pickups", async ({
+  page,
+}) => {
+  const f = fixture();
+  await login(page, f);
+  await page
+    .getByRole("combobox", { name: "Workspace scope" })
+    .selectOption(String(f.warehouseA));
+
+  // 1. Upload 2 files when creating an expense -> Files (2).
+  await page.getByRole("button", { name: "Expenses", exact: true }).click();
+  await page.getByRole("button", { name: "Add expense", exact: true }).click();
+  let d = page.getByRole("dialog");
+  await d.getByRole("combobox", { name: "Expense category" }).click();
+  await d.getByRole("option", { name: "Fuel / Petrol", exact: true }).click();
+  await d.getByLabel("Description", { exact: true }).fill(f.tag + " Docs fuel");
+  await d.getByLabel("Amount AED", { exact: true }).fill("45.00");
+  await d
+    .getByLabel("Supporting documents (optional)")
+    .setInputFiles([
+      {
+        name: "receipt1.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4 receipt one"),
+      },
+      {
+        name: "photo2.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      },
+    ]);
+  await d.getByLabel("Document note").fill("Fuel bills");
+  await d.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(d).not.toBeVisible();
+
+  const expRow = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Docs fuel" });
+  await expect(expRow.getByRole("button", { name: "Files (2)" })).toBeVisible();
+
+  // 2. Open Files modal, upload a 3rd file, then permanently delete 1 -> Files (2).
+  await expRow.getByRole("button", { name: "Files (2)" }).click();
+  d = page.getByRole("dialog");
+  await expect(d).toContainText("receipt1.pdf");
+  await expect(d).toContainText("photo2.png");
+  await d.getByLabel("Add documents").setInputFiles([
+    {
+      name: "sheet3.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("item,amount\nfuel,45\n"),
+    },
+  ]);
+  await d.getByRole("button", { name: "Upload 1 file" }).click();
+  await expect(d).toContainText("sheet3.csv");
+  page.once("dialog", (dlg) => dlg.accept());
+  await d
+    .getByRole("row")
+    .filter({ hasText: "sheet3.csv" })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(d).not.toContainText("sheet3.csv");
+  await d.getByRole("button", { name: "Close" }).first().click();
+  await expect(d).not.toBeVisible();
+  await expect(expRow.getByRole("button", { name: "Files (2)" })).toBeVisible();
+
+  // 3. Upload 1 file in Daily pickup -> Purchases row shows Files (1).
+  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await page.getByRole("button", { name: "Daily pickup", exact: true }).click();
+  d = page.getByRole("dialog");
+  await d.getByRole("button", { name: "Add facility", exact: true }).click();
+  await d.getByLabel("Facility name", { exact: true }).fill(f.tag + " Docs Facility");
+  await d.getByRole("button", { name: "Add & select", exact: true }).click();
+  await d.getByLabel("Goat pieces", { exact: true }).fill("5");
+  await d.getByLabel("Goat purchase price", { exact: true }).fill("12.00");
+  await d.getByLabel("Supporting documents (optional)").setInputFiles([
+    {
+      name: "pickup-pass.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4 pickup pass"),
+    },
+  ]);
+  await d.getByRole("button", { name: "Save pickup", exact: true }).click();
+  await expect(d).not.toBeVisible();
+
+  await page.getByRole("button", { name: /^Purchases/ }).click();
+  const pkpRow = page
+    .getByRole("row")
+    .filter({ hasText: f.tag + " Docs Facility" });
+  await expect(pkpRow.getByRole("button", { name: "Files (1)" })).toBeVisible();
+});

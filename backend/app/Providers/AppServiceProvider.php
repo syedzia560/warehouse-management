@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Contracts\FileStorageGateway;
+use App\Services\GoogleDrive\GoogleDriveGateway;
+use App\Services\Storage\LocalFileStorageGateway;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -10,7 +13,14 @@ use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    public function register(): void {}
+    public function register(): void
+    {
+        $this->app->bind(FileStorageGateway::class, function ($app) {
+            return config('google_drive.driver') === 'google_drive'
+                ? $app->make(GoogleDriveGateway::class)
+                : $app->make(LocalFileStorageGateway::class);
+        });
+    }
 
     public function boot(): void
     {

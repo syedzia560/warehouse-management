@@ -9,6 +9,12 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { api, date, money, today, type Row } from "./api";
+import {
+  AttachmentsModal,
+  DocumentUploadField,
+  FilesButton,
+  attachAfterSave,
+} from "./Attachments";
 import { Button, Empty, FieldInput, Modal } from "./ui";
 import type { Context, Field, QuickIntent } from "./types";
 type Config = {
@@ -358,6 +364,10 @@ export function OperationsPage({
     preset?: Row;
   } | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
+  const [attachment, setAttachment] = useState<{
+    id: number;
+    title: string;
+  } | null>(null);
   const [tick, setTick] = useState(0);
   const [bulkMode, setBulkMode] = useState<"attendance" | "work" | null>(null);
   const [selectedBatches, setSelectedBatches] = useState<number[]>([]);
@@ -431,11 +441,11 @@ export function OperationsPage({
       clearTimeout(timer);
     };
   }, [resource, warehouse, query, page, revision, tick]);
-  const saved = () => {
+  const saved = (warning?: string) => {
     setDialog(null);
     setDetail(null);
     setTick((t) => t + 1);
-    changed("Operation recorded successfully.");
+    changed(warning ?? "Operation recorded successfully.");
   };
   const savedKeepOpen = () => {
     setTick((t) => t + 1);
@@ -847,6 +857,17 @@ export function OperationsPage({
                     ))}
                     <td>
                       <div className="row-actions">
+                        {resource === "warehouses" && (
+                          <FilesButton
+                            count={row.files_count}
+                            onClick={() =>
+                              setAttachment({
+                                id: row.id,
+                                title: row.name ?? `Warehouse #${row.id}`,
+                              })
+                            }
+                          />
+                        )}
                         <button
                           className="table-link"
                           onClick={() => view(row)}
@@ -1054,6 +1075,16 @@ export function OperationsPage({
           }}
         />
       )}
+      {attachment && (
+        <AttachmentsModal
+          relatedType="warehouse"
+          relatedId={attachment.id}
+          title={attachment.title}
+          canWrite={can("warehouses.manage")}
+          onClose={() => setAttachment(null)}
+          onChanged={() => setTick((t) => t + 1)}
+        />
+      )}
     </>
   );
 }
@@ -1077,7 +1108,7 @@ function OperationForm({
   warehouse: string;
   options: Row;
   context: Context;
-  saved: () => void;
+  saved: (warning?: string) => void;
   savedKeepOpen?: () => void;
   reloadOptions?: () => Promise<void>;
   close: () => void;
@@ -1171,6 +1202,8 @@ function OperationForm({
   );
   const [materials, setMaterials] = useState<Row[]>([]);
   const [key, setKey] = useState(crypto.randomUUID());
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -1772,7 +1805,16 @@ function OperationForm({
         "/ops/" +
         resource +
         (action ? "/" + row!.id + (editing ? "" : "/" + action) : "");
-      await api(endpoint, editing ? "PATCH" : "POST", body);
+      const res = await api<Row>(endpoint, editing ? "PATCH" : "POST", body);
+      const warning =
+        resource === "warehouses"
+          ? await attachAfterSave(
+              "warehouse",
+              editing ? row?.id : res?.id,
+              files,
+              fileNotes,
+            )
+          : null;
       if (supportsDraft) localStorage.removeItem(draftName);
       if (keepOpen) {
         setKey(crypto.randomUUID());
@@ -1796,7 +1838,7 @@ function OperationForm({
         setNotice("Saved! Ready for the next entry.");
         savedKeepOpen?.();
       } else {
-        saved();
+        saved(warning ?? undefined);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -2407,6 +2449,15 @@ function OperationForm({
               />
               Active record
             </label>
+          )}
+          {resource === "warehouses" && (
+            <DocumentUploadField
+              files={files}
+              onChange={setFiles}
+              notes={fileNotes}
+              onNotesChange={setFileNotes}
+              disabled={busy}
+            />
           )}
           {notice && (
             <div className="inline-info" role="status">

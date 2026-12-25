@@ -1,4 +1,10 @@
 import { SimpleWorkspace, simpleTitles } from "./SimpleWorkspace";
+import {
+  AttachmentsModal,
+  DocumentUploadField,
+  FilesButton,
+  attachAfterSave,
+} from "./Attachments";
 import { DataImports } from "./DataImports";
 import { Controls, controlPages } from "./Controls";
 import { OperationsPage, WarehouseProfit, operationPages } from "./Operations";
@@ -1519,7 +1525,21 @@ function Records({
   const [modal, setModal] = useState(false);
   const [edit, setEdit] = useState<Row | null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
+  const [attachment, setAttachment] = useState<{
+    type: string;
+    id: number;
+    title: string;
+  } | null>(null);
+  const [fileTick, setFileTick] = useState(0);
   const can = (p: string) => context.permissions.includes(p);
+  const fileType = (
+    {
+      suppliers: "supplier",
+      customers: "customer",
+      vehicles: "vehicle",
+      journal_entries: "journal_entry",
+    } as Record<string, string>
+  )[resource];
   const finance = page === "accounts";
   const writable = config
     ? can(finance ? "finance.post" : "masters.create")
@@ -1558,7 +1578,7 @@ function Records({
       ignore = true;
       clearTimeout(t);
     };
-  }, [resource, pagination, query, active, revision]);
+  }, [resource, pagination, query, active, revision, fileTick]);
   const editable = !!config && can(finance ? "finance.post" : "masters.edit");
   const columns =
     config?.columns ||
@@ -1758,24 +1778,42 @@ function Records({
                     ))}
                     {(config || resource === "journal_entries") && (
                       <td>
-                        {config && editable ? (
-                          <button
-                            className="table-link"
-                            onClick={() => {
-                              setEdit(row);
-                              setModal(true);
-                            }}
-                          >
-                            Edit
-                          </button>
-                        ) : resource === "journal_entries" ? (
-                          <button
-                            className="table-link"
-                            onClick={() => setDetail(row)}
-                          >
-                            View
-                          </button>
-                        ) : null}
+                        <div className="row-actions">
+                          {fileType && (
+                            <FilesButton
+                              count={row.files_count}
+                              onClick={() =>
+                                setAttachment({
+                                  type: fileType,
+                                  id: row.id,
+                                  title:
+                                    row.reference ??
+                                    row.plate_number ??
+                                    row.name ??
+                                    `#${row.id}`,
+                                })
+                              }
+                            />
+                          )}
+                          {config && editable ? (
+                            <button
+                              className="table-link"
+                              onClick={() => {
+                                setEdit(row);
+                                setModal(true);
+                              }}
+                            >
+                              Edit
+                            </button>
+                          ) : resource === "journal_entries" ? (
+                            <button
+                              className="table-link"
+                              onClick={() => setDetail(row)}
+                            >
+                              View
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1857,19 +1895,46 @@ function Records({
           context={context}
           edit={edit}
           close={() => setModal(false)}
-          saved={() => {
+          saved={(warning) => {
             setModal(false);
-            success(edit ? "Record updated." : "Record saved successfully.");
+            success(
+              warning ??
+                (edit ? "Record updated." : "Record saved successfully."),
+            );
           }}
         />
       )}
-      {detail && (
+      {attachment && (
+        <AttachmentsModal
+          relatedType={attachment.type}
+          relatedId={attachment.id}
+          title={attachment.title}
+          canWrite={
+            attachment.type === "journal_entry"
+              ? can("finance.post")
+              : can("masters.create") || can("masters.edit")
+          }
+          onClose={() => setAttachment(null)}
+          onChanged={() => setFileTick((t) => t + 1)}
+        />
+      )}
+      {detail && !attachment && (
         <Modal title={detail.reference} wide onClose={() => setDetail(null)}>
           <div className="modal-body">
             <p>{detail.description}</p>
             <div className="inline-info">
               {date(detail.date)} ·{" "}
               {String(detail.source_type).replaceAll("_", " ")} · AED
+              <FilesButton
+                count={detail.files_count}
+                onClick={() =>
+                  setAttachment({
+                    type: "journal_entry",
+                    id: detail.id,
+                    title: detail.reference ?? `Journal #${detail.id}`,
+                  })
+                }
+              />
             </div>
             <div className="table-scroll">
               <table>
@@ -1927,7 +1992,7 @@ function RecordForm({
   context: Context;
   edit: Row | null;
   close: () => void;
-  saved: () => void;
+  saved: (warning?: string) => void;
 }) {
   const [form, setForm] = useState<Row>(
     edit ? { ...edit } : { date: today(), active: true, kind: "contribution" },
@@ -1937,8 +2002,19 @@ function RecordForm({
     { account_id: "", debit: "0", credit: "0" },
   ]);
   const [key] = useState(crypto.randomUUID());
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const attachmentType = (
+    {
+      suppliers: "supplier",
+      customers: "customer",
+      vehicles: "vehicle",
+      journals: "journal_entry",
+      capital: "journal_entry",
+    } as Record<string, string>
+  )[page];
   const change = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
   const accountOptions = (types: string[]) =>
     context.accounts
@@ -2067,8 +2143,16 @@ function RecordForm({
           account_id: Number(l.account_id),
         }));
       if (edit) endpoint += "/" + edit.id;
-      await api(endpoint, edit ? "PATCH" : "POST", payload);
-      saved();
+      const response = await api<Row>(endpoint, edit ? "PATCH" : "POST", payload);
+      const warning = attachmentType
+        ? await attachAfterSave(
+            attachmentType,
+            edit?.id ?? response?.id,
+            files,
+            fileNotes,
+          )
+        : null;
+      saved(warning ?? undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -2200,6 +2284,15 @@ function RecordForm({
               selected period. Period unlocking is not available in this
               release.
             </div>
+          )}
+          {attachmentType && (
+            <DocumentUploadField
+              files={files}
+              onChange={setFiles}
+              notes={fileNotes}
+              onNotesChange={setFileNotes}
+              disabled={busy}
+            />
           )}
           {error && (
             <div className="error" role="alert">

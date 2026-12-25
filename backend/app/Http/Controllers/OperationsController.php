@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Files\ListRecordFilesAction;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\Decimal;
@@ -158,12 +159,20 @@ class OperationsController extends Controller
             $cache['customers'] = $customerIds ? DB::table('customers')->whereIn('id', $customerIds)->pluck('name', 'id')->all() : [];
             $cache['sale_allocated'] = DB::table('containers')->whereIn('sale_id', $saleIds)->where('status', '!=', 'cancelled')->selectRaw('sale_id, COALESCE(SUM(revenue),0) as allocated')->groupBy('sale_id')->pluck('allocated', 'sale_id')->all();
         }
+        if ($resource === 'warehouses') {
+            $cache['warehouse_files'] = ListRecordFilesAction::countsFor((int) ($rows->first()->company_id ?? 0), 'warehouse', $rows->pluck('id')->all());
+        }
 
         return $cache;
     }
 
     private function enrich(Request $r, string $resource, object $row, bool $detail = false, array $cache = []): object
     {
+        if ($resource === 'warehouses') {
+            $row->files_count = isset($cache['warehouse_files'])
+                ? ($cache['warehouse_files'][$row->id] ?? 0)
+                : (ListRecordFilesAction::countsFor($r->user()->company_id, 'warehouse', [$row->id])[$row->id] ?? 0);
+        }
         if (isset($row->warehouse_id)) {
             $row->warehouse = $cache['warehouses'][$row->warehouse_id] ?? DB::table('warehouses')->where('id', $row->warehouse_id)->value('name');
         }

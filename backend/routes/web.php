@@ -6,6 +6,7 @@ use App\Http\Controllers\ControlController;
 use App\Http\Controllers\CustomerReturnController;
 use App\Http\Controllers\ErpController;
 use App\Http\Controllers\ExportController;
+use App\Http\Controllers\FileAttachmentController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\OperationsController;
 use App\Http\Controllers\SecurityController;
@@ -38,6 +39,10 @@ Route::prefix('api')->group(function () {
         Route::post('/simple/cashbook/{id}/match', [SimpleController::class, 'matchBank']);
         Route::get('/simple/export/{resource}/{format}', [SimpleController::class, 'dailyExport']);
         Route::get('/simple/summary', [SimpleController::class, 'summary']);
+        Route::get('/files', [FileAttachmentController::class, 'index']);
+        Route::post('/files', [FileAttachmentController::class, 'store']);
+        Route::get('/files/{id}/download', [FileAttachmentController::class, 'download']);
+        Route::delete('/files/{id}', [FileAttachmentController::class, 'destroy']);
         Route::get('/simple/stock', [SimpleController::class, 'stock']);
         Route::post('/simple/stock', [SimpleController::class, 'receive']);
         Route::get('/simple/supplies', [SimpleController::class, 'supplies']);
