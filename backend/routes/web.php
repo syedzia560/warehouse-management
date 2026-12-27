@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\AccessController;
+use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\FinancialStatementsController;
 use App\Http\Controllers\ControlController;
 use App\Http\Controllers\CustomerReturnController;
 use App\Http\Controllers\ErpController;
@@ -40,6 +42,7 @@ Route::prefix('api')->group(function () {
         Route::get('/simple/summary', [SimpleController::class, 'summary']);
         Route::get('/simple/stock', [SimpleController::class, 'stock']);
         Route::post('/simple/stock', [SimpleController::class, 'receive']);
+        Route::get('/simple/collections', [SimpleController::class, 'collections']);
         Route::get('/simple/supplies', [SimpleController::class, 'supplies']);
         Route::post('/simple/supplies', [SimpleController::class, 'receiveSupply']);
         Route::post('/simple/pickups', [SimpleController::class, 'pickup']);
@@ -51,6 +54,15 @@ Route::prefix('api')->group(function () {
         Route::post('/simple/expenses/{id}/payment', [SimpleController::class, 'settleExpense']);
         Route::get('/simple/salaries', [SimpleController::class, 'salaries']);
         Route::post('/simple/salaries', [SimpleController::class, 'salary']);
+        Route::get('/simple/assets', [AssetController::class, 'index']);
+        Route::post('/simple/assets', [AssetController::class, 'store']);
+        Route::patch('/simple/assets/{id}', [AssetController::class, 'update']);
+        Route::post('/simple/assets/{id}/payment', [AssetController::class, 'settle']);
+        Route::post('/simple/assets/{id}/cancel', [AssetController::class, 'cancel']);
+        Route::get('/simple/statements/income-statement', [FinancialStatementsController::class, 'incomeStatement']);
+        Route::get('/simple/statements/balance-sheet', [FinancialStatementsController::class, 'balanceSheet']);
+        Route::get('/simple/statements/cash-flow', [FinancialStatementsController::class, 'cashFlow']);
+        Route::get('/simple/statements/{statement}/export/{format}', [FinancialStatementsController::class, 'export']);
         Route::get('/imports/{resource}/template/{format}', [ImportController::class, 'template']);
         Route::post('/imports/{resource}/preview', [ImportController::class, 'preview']);
         Route::post('/imports/{id}/commit', [ImportController::class, 'commit']);

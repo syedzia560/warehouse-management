@@ -23,6 +23,11 @@ import {
   EmployeeHistory,
   PaymentHistory,
 } from "./DailyTools";
+import { AssetsPage } from "./AssetsPage";
+import {
+  FinancialStatementsPage,
+  type StatementKind,
+} from "./FinancialStatementsPage";
 import { Button, FieldInput, Modal } from "./ui";
 import type { Context, Field } from "./types";
 
@@ -33,6 +38,10 @@ export const simpleTitles: Record<string, string> = {
   "simple-deliveries": "Deliveries & sales",
   "simple-expenses": "Expenses",
   "simple-salaries": "Salaries",
+  "simple-assets": "Assets",
+  "simple-income-statement": "Income statement",
+  "simple-balance-sheet": "Balance sheet",
+  "simple-cash-flow": "Cash flow",
   "simple-reports": "Reports",
   "simple-accounting": "Accounting",
   "simple-purchases": "Purchases",
@@ -64,6 +73,9 @@ const EXPENSE_TYPES = [
   "Fuel / Petrol",
   "Maintenance",
   "Salt",
+  "Chemicals",
+  "Packing & bags",
+  "Supplies",
   "Salaries",
   "Electricity",
   "Miscellaneous",
@@ -110,6 +122,11 @@ const normalizeExpenseBucket = (category: unknown, isEmployee?: unknown) => {
   if (["maintenance", "repairs", "repair"].includes(lower))
     return "Maintenance";
   if (["salt", "salt & chemicals"].includes(lower)) return "Salt";
+  if (["chemical", "chemicals"].includes(lower)) return "Chemicals";
+  if (["packing", "packing & bags", "packaging"].includes(lower))
+    return "Packing & bags";
+  if (["supply", "supplies", "other supplies"].includes(lower))
+    return "Supplies";
   if (["warehouse", "rent"].includes(lower)) return "Warehouse";
   if (["vehicle", "transport"].includes(lower)) return "Vehicle";
   if (lower === "driver") return "Driver";
@@ -180,7 +197,10 @@ export function SimpleWorkspace({
     [preset, setPreset] = useState("all"),
     [expenseCategory, setExpenseCategory] = useState("all"),
     [skinFilter, setSkinFilter] = useState("all"),
-    [supplyFilter, setSupplyFilter] = useState("all");
+    [supplyFilter, setSupplyFilter] = useState("all"),
+    [supplierFilter, setSupplierFilter] = useState("all"),
+    [collectionsData, setCollectionsData] = useState<Row | null>(null),
+    [collectionsLoading, setCollectionsLoading] = useState(false);
   const [dailyAction, setDailyAction] = useState<{
     kind: string;
     row: Row;
@@ -198,6 +218,7 @@ export function SimpleWorkspace({
       const m = next === "1m" ? 1 : next === "2m" ? 2 : 4;
       setFrom(monthsAgo(m));
       setTo(today());
+      if (resource === "stock") setStatus("collections");
     }
   };
   const params = new URLSearchParams();
@@ -205,6 +226,12 @@ export function SimpleWorkspace({
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   const query = params.size ? "?" + params.toString() : "";
+  const colParams = new URLSearchParams(params);
+  if (supplierFilter !== "all") colParams.set("supplier_id", supplierFilter);
+  if (skinFilter !== "all") colParams.set("category", skinFilter);
+  const collectionsQuery = colParams.size ? "?" + colParams.toString() : "";
+  const hasCollectionFilter = Boolean(from || to || supplierFilter !== "all");
+  const showingCollections = resource === "stock" && status === "collections";
   const overview =
     page === "dashboard" || page === "simple-reports" || resource === "stock";
   useEffect(() => {
@@ -215,12 +242,17 @@ export function SimpleWorkspace({
     setExpenseCategory("all");
     setSkinFilter("all");
     setSupplyFilter("all");
+    setSupplierFilter("all");
     setLoading(true);
     const endpoint =
       page === "dashboard" || page === "simple-reports"
         ? "/simple/summary"
         : [
               "settings",
+              "assets",
+              "income-statement",
+              "balance-sheet",
+              "cash-flow",
               "accounting",
               "purchases",
               "supplier-balances",
@@ -254,6 +286,25 @@ export function SimpleWorkspace({
   }, [page, warehouse, revision, query]);
   useEffect(() => {
     let active = true;
+    if (resource === "stock" && can("operations.view")) {
+      setCollectionsLoading(true);
+      api("/simple/collections" + collectionsQuery)
+        .then((d) => {
+          if (active) setCollectionsData(d);
+        })
+        .catch((e) => {
+          if (active) setError(e.message);
+        })
+        .finally(() => {
+          if (active) setCollectionsLoading(false);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [resource, collectionsQuery, revision]);
+  useEffect(() => {
+    let active = true;
     if (overview && (can("operations.view") || can("finance.view"))) {
       if (resource === "stock" || page === "dashboard") {
         api("/simple/summary" + query)
@@ -277,6 +328,25 @@ export function SimpleWorkspace({
       active = false;
     };
   }, [page, warehouse, revision, query]);
+  useEffect(() => {
+    let active = true;
+    if (resource === "stock" && can("operations.view")) {
+      setCollectionsLoading(true);
+      api("/simple/collections" + collectionsQuery)
+        .then((d) => {
+          if (active) setCollectionsData(d);
+        })
+        .catch((e) => {
+          if (active) setError(e.message);
+        })
+        .finally(() => {
+          if (active) setCollectionsLoading(false);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [resource, collectionsQuery, revision]);
   useEffect(() => {
     if (dialog || dailyAction) {
       api("/ops/options")
@@ -357,10 +427,37 @@ export function SimpleWorkspace({
                   : Number(row.amount_due ?? 0) === 0)
               : true)),
   );
+  const filteredCollections: Row[] = (collectionsData?.data ?? []).filter(
+    (row: Row) =>
+      JSON.stringify(row).toLowerCase().includes(search.toLowerCase()),
+  );
   const openDaily = (kind: string, row: Row) => {
     setOptions(null);
     setDailyAction({ kind, row });
   };
+  if (
+    resource === "income-statement" ||
+    resource === "balance-sheet" ||
+    resource === "cash-flow"
+  )
+    return (
+      <FinancialStatementsPage
+        statement={resource as StatementKind}
+        context={context}
+        warehouse={warehouse}
+        revision={revision}
+        navigate={navigate}
+      />
+    );
+  if (resource === "assets")
+    return (
+      <AssetsPage
+        context={context}
+        warehouse={warehouse}
+        revision={revision}
+        changed={changed}
+      />
+    );
   if (
     [
       "purchases",
@@ -533,13 +630,25 @@ export function SimpleWorkspace({
                   <>
                     <a
                       className="export-link"
-                      href={"/api/simple/export/" + resource + "/xlsx" + query}
+                      href={
+                        resource === "stock" &&
+                        (showingCollections || hasCollectionFilter)
+                          ? "/api/simple/export/collections/xlsx" +
+                            collectionsQuery
+                          : "/api/simple/export/" + resource + "/xlsx" + query
+                      }
                     >
                       Export Excel
                     </a>
                     <a
                       className="export-link"
-                      href={"/api/simple/export/" + resource + "/pdf" + query}
+                      href={
+                        resource === "stock" &&
+                        (showingCollections || hasCollectionFilter)
+                          ? "/api/simple/export/collections/pdf" +
+                            collectionsQuery
+                          : "/api/simple/export/" + resource + "/pdf" + query
+                      }
                     >
                       PDF
                     </a>
@@ -548,9 +657,14 @@ export function SimpleWorkspace({
             </div>
           </div>
         )}
-      {["dashboard", "deliveries", "expenses", "salaries", "reports"].includes(
-        resource,
-      ) && (
+      {[
+        "dashboard",
+        "stock",
+        "deliveries",
+        "expenses",
+        "salaries",
+        "reports",
+      ].includes(resource) && (
         <div className="daily-filters">
           <div className="period-presets" role="group" aria-label="Period range">
             {[
@@ -577,6 +691,8 @@ export function SimpleWorkspace({
               onChange={(e) => {
                 setPreset("");
                 setFrom(e.target.value);
+                if (resource === "stock" && e.target.value)
+                  setStatus("collections");
               }}
             />
           </label>
@@ -589,9 +705,50 @@ export function SimpleWorkspace({
               onChange={(e) => {
                 setPreset("");
                 setTo(e.target.value);
+                if (resource === "stock" && e.target.value)
+                  setStatus("collections");
               }}
             />
           </label>
+          {resource === "stock" && (
+            <label>
+              Slaughterhouse
+              <select
+                className="filter-select"
+                aria-label="Filter slaughterhouse"
+                value={supplierFilter}
+                onChange={(e) => {
+                  setSupplierFilter(e.target.value);
+                  if (e.target.value !== "all") setStatus("collections");
+                }}
+              >
+                <option value="all">All slaughterhouses</option>
+                {(collectionsData?.suppliers ?? []).map((s: Row) => (
+                  <option key={s.id} value={String(s.id)}>
+                    {s.name}
+                  </option>
+                ))}
+                {collectionsData?.has_unassigned && (
+                  <option value="unassigned">Direct / Unassigned</option>
+                )}
+              </select>
+            </label>
+          )}
+          {resource === "stock" &&
+            (hasCollectionFilter || skinFilter !== "all") && (
+              <Button
+                secondary
+                onClick={() => {
+                  setPreset("all");
+                  setFrom("");
+                  setTo("");
+                  setSupplierFilter("all");
+                  setSkinFilter("all");
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
           {resource === "salaries" && (
             <span className="muted">
               Balances are current. Dates apply to employee history and
@@ -1384,6 +1541,9 @@ export function SimpleWorkspace({
             </p>
             <div className="simple-tool-links">
               {[
+                ["simple-income-statement", "Income statement", "finance.view"],
+                ["simple-balance-sheet", "Balance sheet", "finance.view"],
+                ["simple-cash-flow", "Cash flow statement", "finance.view"],
                 ["simple-purchases", "Purchases & pickups", "finance.view"],
                 ["accounts", "Chart of accounts", "finance.view"],
                 ["journals", "General ledger", "finance.view"],
@@ -1450,39 +1610,83 @@ export function SimpleWorkspace({
       ) : (
         <>
           {resource === "stock" &&
-            (summary?.category_breakdown?.length ?? 0) > 0 && (
+            (showingCollections || hasCollectionFilter
+              ? (collectionsData?.totals?.by_category?.length ?? 0) > 0
+              : (summary?.category_breakdown?.length ?? 0) > 0) && (
               <div className="skin-grid">
-                {summary!.category_breakdown
-                  .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
-                  .map((cat: Row) => (
-                    <button
-                      type="button"
-                      className={
-                        "panel skin-card skin-card-btn" +
-                        (skinFilter === cat.name ? " active" : "")
-                      }
-                      key={cat.name}
-                      onClick={() =>
-                        setSkinFilter((prev) =>
-                          prev === cat.name ? "all" : cat.name,
-                        )
-                      }
-                    >
-                      <header>
-                        <span>{cat.name} skins</span>
-                        <small>{number(cat.pieces_in)} in</small>
-                      </header>
-                      <strong>
-                        {number(cat.on_hand)} {unit(cat.unit, cat.on_hand)}
-                      </strong>
-                      <small>
-                        {number(cat.pieces_out)} out
-                        {can("finance.view")
-                          ? ` · Avg buy AED ${money(cat.avg_purchase_price)}`
-                          : ""}
-                      </small>
-                    </button>
-                  ))}
+                {showingCollections || hasCollectionFilter
+                  ? collectionsData!.totals.by_category
+                      .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
+                      .map((cat: Row) => {
+                        const liveCat = (
+                          summary?.category_breakdown ?? []
+                        ).find((x: Row) => x.name === cat.name);
+                        return (
+                          <button
+                            type="button"
+                            className={
+                              "panel skin-card skin-card-btn" +
+                              (skinFilter === cat.name ? " active" : "")
+                            }
+                            key={cat.name}
+                            onClick={() =>
+                              setSkinFilter((prev) =>
+                                prev === cat.name ? "all" : cat.name,
+                              )
+                            }
+                          >
+                            <header>
+                              <span>{cat.name} skins</span>
+                              <small>
+                                {liveCat
+                                  ? `${number(liveCat.on_hand)} on hand`
+                                  : "Collected"}
+                              </small>
+                            </header>
+                            <strong>
+                              {number(cat.pieces_in)}{" "}
+                              {unit(cat.unit, cat.pieces_in)}
+                            </strong>
+                            <small>
+                              Collected
+                              {can("finance.view")
+                                ? ` · AED ${money(cat.purchase_total)} · Avg ${money(cat.avg_purchase_price)}`
+                                : ""}
+                            </small>
+                          </button>
+                        );
+                      })
+                  : summary!.category_breakdown
+                      .filter((c: Row) => SKIN_CATEGORIES.includes(c.name))
+                      .map((cat: Row) => (
+                        <button
+                          type="button"
+                          className={
+                            "panel skin-card skin-card-btn" +
+                            (skinFilter === cat.name ? " active" : "")
+                          }
+                          key={cat.name}
+                          onClick={() =>
+                            setSkinFilter((prev) =>
+                              prev === cat.name ? "all" : cat.name,
+                            )
+                          }
+                        >
+                          <header>
+                            <span>{cat.name} skins</span>
+                            <small>{number(cat.pieces_in)} in</small>
+                          </header>
+                          <strong>
+                            {number(cat.on_hand)} {unit(cat.unit, cat.on_hand)}
+                          </strong>
+                          <small>
+                            {number(cat.pieces_out)} out
+                            {can("finance.view")
+                              ? ` · Avg buy AED ${money(cat.avg_purchase_price)}`
+                              : ""}
+                          </small>
+                        </button>
+                      ))}
               </div>
             )}
           {resource === "supplies" &&
@@ -1623,6 +1827,15 @@ export function SimpleWorkspace({
                   >
                     Out of stock
                   </button>
+                  {resource === "stock" && (
+                    <button
+                      className={status === "collections" ? "selected" : ""}
+                      onClick={() => setStatus("collections")}
+                    >
+                      Collections{" "}
+                      <span>{collectionsData?.data?.length ?? 0}</span>
+                    </button>
+                  )}
                 </>
               )}
               {resource === "deliveries" && can("finance.view") && (
@@ -1699,10 +1912,162 @@ export function SimpleWorkspace({
                 </select>
               )}
               <span className="record-count">
-                <SlidersHorizontal size={14} /> {filtered.length} records
+                <SlidersHorizontal size={14} />{" "}
+                {showingCollections
+                  ? filteredCollections.length
+                  : filtered.length}{" "}
+                records
               </span>
             </div>
             <div className="table-scroll">
+              {showingCollections ? (
+                collectionsLoading && !collectionsData ? (
+                  <div className="simple-loading">Loading collections…</div>
+                ) : (
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Pickup date</th>
+                        <th>Slaughterhouse</th>
+                        <th>Reference</th>
+                        <th>Skins collected</th>
+                        <th>Warehouse</th>
+                        <th className="numeric">Total pieces</th>
+                        {can("finance.view") && (
+                          <>
+                            <th className="numeric">Value AED</th>
+                            <th>Status</th>
+                          </>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredCollections.map((r: Row) => (
+                        <tr key={`col:${r.id}:${r.reference}`}>
+                          <td>
+                            <strong>{r.date}</strong>
+                          </td>
+                          <td>
+                            <strong>{r.supplier}</strong>
+                            {r.invoice_reference && (
+                              <small className="row-detail">
+                                Inv {r.invoice_reference}
+                              </small>
+                            )}
+                          </td>
+                          <td>{r.reference}</td>
+                          <td>
+                            <div className="collection-pills">
+                              {(r.items ?? []).map((it: Row) => (
+                                <span
+                                  className="collection-pill"
+                                  key={it.lot_id}
+                                >
+                                  {it.name}:{" "}
+                                  <strong>{number(it.quantity)}</strong>
+                                  {can("finance.view") &&
+                                    Number(it.unit_price ?? 0) > 0 && (
+                                      <small>
+                                        {" "}
+                                        @ {money(it.unit_price)}
+                                      </small>
+                                    )}
+                                </span>
+                              ))}
+                            </div>
+                            {(r.items ?? []).some((it: Row) => it.note) && (
+                              <small className="row-detail">
+                                {(r.items ?? [])
+                                  .map((it: Row) => it.note)
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </small>
+                            )}
+                          </td>
+                          <td>{r.warehouse}</td>
+                          <td className="numeric">
+                            <strong>
+                              {number(r.quantity)} {unit(r.unit, r.quantity)}
+                            </strong>
+                          </td>
+                          {can("finance.view") && (
+                            <>
+                              <td className="numeric">
+                                <strong>{money(r.amount)}</strong>
+                                {Number(r.amount_due ?? 0) > 0 && (
+                                  <small className="row-detail">
+                                    Due AED {money(r.amount_due)}
+                                  </small>
+                                )}
+                              </td>
+                              <td>
+                                <span
+                                  className={
+                                    "status-badge " +
+                                    (r.payment_status === "paid"
+                                      ? "complete"
+                                      : r.payment_status === "partial"
+                                        ? "warning"
+                                        : "pending")
+                                  }
+                                >
+                                  {r.payment_status === "paid"
+                                    ? "Paid"
+                                    : r.payment_status === "partial"
+                                      ? "Partial"
+                                      : "Unpaid"}
+                                </span>
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                    {filteredCollections.length > 0 && (
+                      <tfoot>
+                        <tr>
+                          <td colSpan={5}>
+                            <strong>
+                              Total collected ({filteredCollections.length}{" "}
+                              {filteredCollections.length === 1
+                                ? "pickup"
+                                : "pickups"}
+                              )
+                            </strong>
+                          </td>
+                          <td className="numeric">
+                            <strong>
+                              {(() => {
+                                const totalPcs = filteredCollections.reduce(
+                                  (acc, r) => acc + Number(r.quantity ?? 0),
+                                  0,
+                                );
+                                return `${number(totalPcs)} ${unit("piece", totalPcs)}`;
+                              })()}
+                            </strong>
+                          </td>
+                          {can("finance.view") && (
+                            <>
+                              <td className="numeric">
+                                <strong>
+                                  AED{" "}
+                                  {money(
+                                    filteredCollections.reduce(
+                                      (acc, r) => acc + Number(r.amount ?? 0),
+                                      0,
+                                    ),
+                                  )}
+                                </strong>
+                              </td>
+                              <td />
+                            </>
+                          )}
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                )
+              ) : (
               <table>
                 <thead>
                   <tr>
@@ -1794,14 +2159,14 @@ export function SimpleWorkspace({
                         </td>
                         <td>{r.warehouse}</td>
                         <td className="numeric">
-                          {number(r.received)} {unit(r.unit)}
+                          {number(r.received)} {unit(r.unit, r.received)}
                         </td>
                         <td className="numeric">
-                          {number(r.delivered)} {unit(r.unit)}
+                          {number(r.delivered)} {unit(r.unit, r.delivered)}
                         </td>
                         <td className="numeric">
                           <strong>
-                            {number(r.available)} {unit(r.unit)}
+                            {number(r.available)} {unit(r.unit, r.available)}
                           </strong>
                           {r.reserved > 0 && (
                             <small className="muted">
@@ -2033,15 +2398,26 @@ export function SimpleWorkspace({
                           >
                             {r.cancelled
                               ? "Cancelled"
-                              : Number(r.amount_due) > 0
-                                ? Number(r.paid_amount ?? 0) > 0
-                                  ? "Partial"
-                                  : "Unpaid"
-                                : "Paid"}
+                              : r.source === "supply-usage"
+                                ? "From supplies"
+                                : Number(r.amount_due) > 0
+                                  ? Number(r.paid_amount ?? 0) > 0
+                                    ? "Partial"
+                                    : "Unpaid"
+                                  : "Paid"}
                           </span>
                         </td>
                         <td>
                           <div className="row-actions">
+                            {r.source === "supply-usage" &&
+                              can("operations.view") && (
+                                <Button
+                                  secondary
+                                  onClick={() => navigate("simple-supplies")}
+                                >
+                                  View supplies
+                                </Button>
+                              )}
                             {!r.cancelled &&
                               Number(r.amount_due) > 0 &&
                               can("finance.post") && (
@@ -2226,11 +2602,20 @@ export function SimpleWorkspace({
                 </tfoot>
               )}
             </table>
-              {!filtered.length && (
-                <p className="simple-loading">
-                  No records yet. Add your first entry to get started.
-                </p>
               )}
+              {showingCollections
+                ? !collectionsLoading &&
+                  !filteredCollections.length && (
+                    <p className="simple-loading">
+                      No collections match the selected slaughterhouse or date
+                      range.
+                    </p>
+                  )
+                : !filtered.length && (
+                    <p className="simple-loading">
+                      No records yet. Add your first entry to get started.
+                    </p>
+                  )}
             </div>
           </section>
         </>

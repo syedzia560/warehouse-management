@@ -77,6 +77,7 @@ class Operations
             return $a->id;
         }
         [$code,$name,$type] = match ($key) {
+            'equipment' => ['1500', 'Equipment', 'asset'],
             'payroll_deductions' => ['2310', 'Payroll deductions payable', 'liability'],
             'warehouse_clearing' => ['1260', 'Inter-warehouse clearing', 'asset'],
             'collection_clearing' => ['1240', 'Collection costs awaiting receiving', 'asset'],'transit' => ['1250', 'Dispatched inventory in transit', 'asset'],'salaries_payable' => ['2300', 'Salaries payable', 'liability'],'employee_advances' => ['1120', 'Employee advances', 'asset'],'customer_advances' => ['2400', 'Customer advances', 'liability'],'export_expense' => ['6040', 'Shipment expenses', 'expense'],'fx_gain' => ['4100', 'Foreign exchange gains', 'revenue'],'fx_loss' => ['6050', 'Foreign exchange losses', 'expense'],default => throw new \LogicException('Missing system account '.$key)

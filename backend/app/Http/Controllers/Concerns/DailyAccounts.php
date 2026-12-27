@@ -586,7 +586,7 @@ trait DailyAccounts
     {
         abort_unless(in_array($format, ['pdf', 'xlsx']), 404);
         $this->dates($r);
-        $permission = in_array($resource, ['stock', 'supplies']) ? 'operations.view' : ($resource === 'salary' ? 'hr.view' : 'finance.view');
+        $permission = in_array($resource, ['stock', 'supplies', 'collections', 'assets']) ? 'operations.view' : ($resource === 'salary' ? 'hr.view' : 'finance.view');
         $this->ops($r, $permission);
         if ($format === 'xlsx' && $resource !== 'salary') {
             abort_unless($r->user()->canDo('finance.export'), 403);
@@ -599,6 +599,89 @@ trait DailyAccounts
             foreach ($this->stock($r)->getData(true)['data'] as $x) {
                 $rows[] = [$x['name'], $x['warehouse'], $x['unit'], $x['received'], $x['delivered'], $x['available'], ...($r->user()->canDo('finance.view') ? [$x['value_aed']] : [])];
             }
+        } elseif ($resource === 'collections') {
+            $payload = $this->collections($r)->getData(true);
+            $finance = $r->user()->canDo('finance.view');
+            $supplierLabel = 'All slaughterhouses';
+            if ($r->input('supplier_id') === 'unassigned') {
+                $supplierLabel = 'Direct / Unassigned';
+            } elseif ($r->filled('supplier_id')) {
+                $match = collect($payload['suppliers'] ?? [])->firstWhere('id', (int) $r->input('supplier_id'));
+                $supplierLabel = $match['name'] ?? ('Slaughterhouse #'.$r->input('supplier_id'));
+            }
+            $periodLabel = ($r->filled('from') || $r->filled('to'))
+                ? $r->input('from', 'Start').' to '.$r->input('to', 'Present')
+                : 'All dates';
+            $title = 'Slaughterhouse collections — '.$supplierLabel.' ('.$periodLabel.')';
+            $rows[] = ['Date', 'Slaughterhouse', 'Reference', 'Invoice ref', 'Warehouse', 'Goat', 'Cow', 'Sheep', 'Camel', 'Total pieces', ...($finance ? ['Value AED', 'Paid AED', 'Due AED'] : [])];
+            $catSums = ['Goat' => '0.000', 'Cow' => '0.000', 'Sheep' => '0.000', 'Camel' => '0.000'];
+            foreach ($payload['data'] as $x) {
+                $cats = $x['categories'] ?? [];
+                foreach (array_keys($catSums) as $k) {
+                    $catSums[$k] = bcadd($catSums[$k], (string) ($cats[$k] ?? '0'), 3);
+                }
+                $rows[] = [
+                    $x['date'],
+                    $x['supplier'],
+                    $x['reference'],
+                    $x['invoice_reference'] ?? '',
+                    $x['warehouse'],
+                    rtrim(rtrim((string) ($cats['Goat'] ?? '0'), '0'), '.') ?: '0',
+                    rtrim(rtrim((string) ($cats['Cow'] ?? '0'), '0'), '.') ?: '0',
+                    rtrim(rtrim((string) ($cats['Sheep'] ?? '0'), '0'), '.') ?: '0',
+                    rtrim(rtrim((string) ($cats['Camel'] ?? '0'), '0'), '.') ?: '0',
+                    rtrim(rtrim((string) $x['quantity'], '0'), '.') ?: '0',
+                    ...($finance ? [$x['amount'] ?? '0.00', $x['paid_amount'] ?? '0.00', $x['amount_due'] ?? '0.00'] : []),
+                ];
+            }
+            $t = $payload['totals'] ?? [];
+            $rows[] = [
+                'TOTAL',
+                ($t['pickups_count'] ?? 0).' pickups',
+                '',
+                '',
+                '',
+                rtrim(rtrim($catSums['Goat'], '0'), '.') ?: '0',
+                rtrim(rtrim($catSums['Cow'], '0'), '.') ?: '0',
+                rtrim(rtrim($catSums['Sheep'], '0'), '.') ?: '0',
+                rtrim(rtrim($catSums['Camel'], '0'), '.') ?: '0',
+                rtrim(rtrim((string) ($t['pieces'] ?? '0'), '0'), '.') ?: '0',
+                ...($finance ? [$t['amount'] ?? '0.00', $t['paid_amount'] ?? '0.00', $t['amount_due'] ?? '0.00'] : []),
+            ];
+        } elseif ($resource === 'assets') {
+            $payload = (new \App\Http\Controllers\AssetController)->index($r)->getData(true);
+            $finance = $r->user()->canDo('finance.view');
+            $title = 'Company assets register';
+            $rows[] = ['Date', 'Reference', 'Asset', 'Category', 'Warehouse', 'Qty', 'Serial / Plate', 'Location', 'Vendor', 'Status', ...($finance ? ['Purchase cost AED', 'Current value AED', 'Paid AED', 'Due AED', 'Paid via'] : [])];
+            foreach ($payload['data'] as $x) {
+                $rows[] = [
+                    $x['purchase_date'],
+                    $x['reference'],
+                    $x['name'],
+                    $x['category'],
+                    $x['warehouse'],
+                    $x['quantity'],
+                    $x['serial_number'] ?? '',
+                    $x['location'] ?? '',
+                    $x['vendor'] ?? '',
+                    $x['cancelled'] ? 'Cancelled' : ucfirst((string) $x['status']),
+                    ...($finance ? [$x['purchase_cost'] ?? '0.00', $x['current_value'] ?? '0.00', $x['paid_amount'] ?? '0.00', $x['amount_due'] ?? '0.00', $x['payment_account'] ?? ''] : []),
+                ];
+            }
+            $s = $payload['summary'] ?? [];
+            $rows[] = [
+                'TOTAL',
+                ($s['count'] ?? 0).' assets',
+                '',
+                '',
+                '',
+                $s['units'] ?? 0,
+                '',
+                '',
+                '',
+                '',
+                ...($finance ? [$s['total_cost'] ?? '0.00', $s['total_value'] ?? '0.00', '', $s['total_due'] ?? '0.00', ''] : []),
+            ];
         } elseif ($resource === 'supplies') {
             $title = 'Warehouse supplies inventory';
             $rows[] = ['Supply', 'Category', 'Warehouse', 'Unit', 'Received', 'Used', 'Available', ...($r->user()->canDo('finance.view') ? ['Value AED'] : [])];

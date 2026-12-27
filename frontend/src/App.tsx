@@ -42,6 +42,8 @@ import {
   Package,
   Boxes,
   Scale,
+  TrendingUp,
+  ArrowLeftRight,
   CircleDollarSign,
   Wallet,
   Download,
@@ -547,8 +549,22 @@ export default function App() {
         ["simple-deliveries", "Deliveries & sales", Truck, "operations.view"],
         ["simple-expenses", "Expenses", Receipt, "finance.view"],
         ["simple-salaries", "Salaries", Users, "hr.view"],
+        ["simple-assets", "Assets", Building2, "operations.view"],
         ["simple-accounting", "Accounting", Landmark, "finance.view"],
         ["simple-reports", "Reports", Wallet, "finance.view"],
+      ],
+    },
+    {
+      label: "FINANCIAL STATEMENTS",
+      items: [
+        [
+          "simple-income-statement",
+          "Income statement",
+          TrendingUp,
+          "finance.view",
+        ],
+        ["simple-balance-sheet", "Balance sheet", Scale, "finance.view"],
+        ["simple-cash-flow", "Cash flow", ArrowLeftRight, "finance.view"],
       ],
     },
     {

@@ -257,4 +257,319 @@ class DailyAccountsTest extends TestCase
         $this->postJson('/api/simple/corrections/work/'.$work, $this->payload(['reason' => 'Incorrect amount in payroll']))->assertCreated();
         $this->getJson('/api/simple/salaries')->assertJsonPath('data.0.payable', '0.00');
     }
+
+    public function test_supply_usage_appears_in_expenses_and_reconciles_without_double_counting(): void
+    {
+        $this->postJson('/api/simple/supplies', $this->payload([
+            'kind' => 'salt',
+            'name' => 'Industrial area 2',
+            'unit' => 'kg',
+            'quantity' => '5000',
+            'total_cost' => '25000.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $supplyKey = $this->getJson('/api/simple/supplies')->assertOk()->json('data.0.key');
+        $this->getJson('/api/simple/expenses')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/simple/summary')->assertOk()->assertJsonPath('finance.expenses', '0.00')->assertJsonPath('expense_total', '0.00');
+
+        $this->postJson('/api/simple/stock-actions', $this->payload([
+            'stock_key' => $supplyKey,
+            'kind' => 'usage',
+            'quantity' => '5',
+            'total_cost' => '0.00',
+            'reason' => 'Treated raw goat skins',
+        ]))->assertCreated();
+
+        $this->getJson('/api/simple/supplies')
+            ->assertOk()
+            ->assertJsonPath('data.0.used', '5.000')
+            ->assertJsonPath('data.0.available', '4995.000')
+            ->assertJsonPath('data.0.value_aed', '24975.00');
+
+        $this->getJson('/api/simple/expenses')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.source', 'supply-usage')
+            ->assertJsonPath('data.0.category', 'Salt')
+            ->assertJsonPath('data.0.amount', '25.00')
+            ->assertJsonPath('data.0.amount_due', '0.00')
+            ->assertJsonPath('data.0.payment_account', 'Supplies inventory')
+            ->assertJsonPath('data.0.description', 'Used 5 kg Industrial area 2 · Treated raw goat skins');
+
+        $summary = $this->getJson('/api/simple/summary')
+            ->assertOk()
+            ->assertJsonPath('finance.expenses', '25.00')
+            ->assertJsonPath('expense_total', '25.00')
+            ->json();
+
+        $saltBucket = collect($summary['expense_breakdown'])->firstWhere('category', 'Salt');
+        $this->assertSame(1, $saltBucket['count']);
+        $this->assertSame('25.00', $saltBucket['amount']);
+        $this->getJson('/api/ops/report')->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
+
+    public function test_stock_collections_filter_by_date_slaughterhouse_and_export(): void
+    {
+        $rak = $this->postJson('/api/records/suppliers', ['name' => 'RAK Slaughterhouse', 'type' => 'slaughterhouse', 'active' => true])->assertCreated()->json('id');
+        $dubai = $this->postJson('/api/records/suppliers', ['name' => 'Dubai Slaughterhouse', 'type' => 'slaughterhouse', 'active' => true])->assertCreated()->json('id');
+
+        $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-05',
+            'supplier_id' => $rak,
+            'invoice_reference' => 'RAK-001',
+            'funding_account_id' => $this->bank,
+            'items' => [
+                ['name' => 'Goat', 'quantity' => '20', 'unit_price' => '10.00'],
+                ['name' => 'Cow', 'quantity' => '5', 'unit_price' => '7.00'],
+            ],
+        ]))->assertCreated();
+
+        $this->postJson('/api/simple/pickups', $this->payload([
+            'date' => '2026-12-12',
+            'supplier_id' => $dubai,
+            'invoice_reference' => 'DXB-001',
+            'funding_account_id' => $this->bank,
+            'items' => [
+                ['name' => 'Goat', 'quantity' => '10', 'unit_price' => '12.00'],
+            ],
+        ]))->assertCreated();
+
+        $this->postJson('/api/simple/stock', $this->payload([
+            'date' => '2026-12-15',
+            'name' => 'Sheep',
+            'unit' => 'piece',
+            'quantity' => '4',
+            'total_cost' => '12.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        // Supplies must never appear in skin collections.
+        $this->postJson('/api/simple/supplies', $this->payload([
+            'date' => '2026-12-15',
+            'kind' => 'salt',
+            'name' => 'Salt',
+            'unit' => 'kg',
+            'quantity' => '100',
+            'total_cost' => '500.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $all = $this->getJson('/api/simple/collections')->assertOk()->json();
+        $this->assertCount(3, $all['data']);
+        $this->assertTrue($all['has_unassigned']);
+        $this->assertSame('39.000', $all['totals']['pieces']);
+        $this->assertSame('367.00', $all['totals']['amount']);
+
+        $rakOnly = $this->getJson('/api/simple/collections?supplier_id='.$rak)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.date', '2026-12-05')
+            ->assertJsonPath('data.0.supplier', 'RAK Slaughterhouse')
+            ->assertJsonPath('data.0.invoice_reference', 'RAK-001')
+            ->assertJsonPath('totals.pieces', '25.000')
+            ->assertJsonPath('totals.amount', '235.00')
+            ->json();
+        $rakGoat = collect($rakOnly['totals']['by_category'])->firstWhere('name', 'Goat');
+        $this->assertSame('20.000', $rakGoat['pieces_in']);
+        $this->assertSame('200.00', $rakGoat['purchase_total']);
+
+        $this->getJson('/api/simple/collections?from=2026-12-10&to=2026-12-13')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.supplier', 'Dubai Slaughterhouse')
+            ->assertJsonPath('totals.pieces', '10.000');
+
+        $this->getJson('/api/simple/collections?supplier_id=unassigned')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.supplier', 'Direct / Unassigned')
+            ->assertJsonPath('totals.pieces', '4.000');
+
+        $this->getJson('/api/simple/collections?supplier_id='.$rak.'&category=Goat')
+            ->assertOk()
+            ->assertJsonPath('totals.pieces', '20.000')
+            ->assertJsonPath('totals.amount', '200.00');
+
+        $this->get('/api/simple/export/collections/pdf?supplier_id='.$rak)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/api/simple/export/collections/xlsx?supplier_id='.$rak)->assertOk();
+    }
+
+    public function test_company_assets_lifecycle_accounting_and_exports(): void
+    {
+        $paidId = $this->postJson('/api/simple/assets', $this->payload([
+            'date' => '2026-12-10',
+            'name' => 'Toyota Hilux Pickup',
+            'category' => 'Vehicles',
+            'quantity' => 1,
+            'purchase_cost' => '45000.00',
+            'acquisition_mode' => 'paid',
+            'funding_account_id' => $this->bank,
+            'serial_number' => 'RAK-55412',
+            'vendor' => 'Al Futtaim',
+        ]))->assertCreated()->json('id');
+
+        $creditId = $this->postJson('/api/simple/assets', $this->payload([
+            'date' => '2026-12-12',
+            'name' => 'Cold Storage Unit',
+            'category' => 'Cold Storage & Processing',
+            'quantity' => 1,
+            'purchase_cost' => '12000.00',
+            'acquisition_mode' => 'credit',
+            'vendor' => 'CoolTech UAE',
+        ]))->assertCreated()->json('id');
+
+        $existingId = $this->postJson('/api/simple/assets', $this->payload([
+            'date' => '2026-12-14',
+            'name' => 'Industrial Scales',
+            'category' => 'Machinery & Equipment',
+            'quantity' => 2,
+            'purchase_cost' => '3000.00',
+            'acquisition_mode' => 'existing',
+        ]))->assertCreated()->json('id');
+
+        // Assets must sit on the balance sheet (Equipment 1500), never inflate operating expenses.
+        $this->getJson('/api/simple/summary')
+            ->assertOk()
+            ->assertJsonPath('finance.expenses', '0.00')
+            ->assertJsonPath('expense_total', '0.00');
+
+        $this->getJson('/api/simple/assets')
+            ->assertOk()
+            ->assertJsonPath('summary.count', 3)
+            ->assertJsonPath('summary.units', 4)
+            ->assertJsonPath('summary.total_cost', '60000.00')
+            ->assertJsonPath('summary.total_value', '60000.00')
+            ->assertJsonPath('summary.total_due', '12000.00');
+
+        // Settle part of the credit asset.
+        $this->postJson('/api/simple/assets/'.$creditId.'/payment', $this->payload([
+            'date' => '2026-12-15',
+            'amount' => '5000.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        $this->getJson('/api/simple/assets')
+            ->assertOk()
+            ->assertJsonPath('summary.total_due', '7000.00');
+
+        // Update valuation and status on the paid vehicle.
+        $this->patchJson('/api/simple/assets/'.$paidId, [
+            'name' => 'Toyota Hilux Pickup',
+            'category' => 'Vehicles',
+            'warehouse_id' => $this->warehouse,
+            'quantity' => 1,
+            'current_value' => '42000.00',
+            'status' => 'maintenance',
+            'serial_number' => 'RAK-55412',
+            'location' => 'Service Bay',
+        ])->assertOk();
+
+        // Reverse/cancel the existing asset.
+        $this->postJson('/api/simple/assets/'.$existingId.'/cancel', $this->payload([
+            'date' => '2026-12-16',
+            'reason' => 'Duplicate opening asset entry',
+        ]))->assertCreated();
+
+        $this->getJson('/api/simple/assets')
+            ->assertOk()
+            ->assertJsonPath('summary.count', 2)
+            ->assertJsonPath('summary.total_cost', '57000.00')
+            ->assertJsonPath('summary.total_value', '54000.00');
+
+        $this->get('/api/simple/export/assets/pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/api/simple/export/assets/xlsx')->assertOk();
+        $this->getJson('/api/ops/report')->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
+
+    public function test_financial_statements_reconcile_across_income_balance_sheet_and_cash_flow(): void
+    {
+        // 1. Owner capital contribution (+100,000 Bank -> Financing)
+        $this->postJson('/api/capital', [
+            'idempotency_key' => (string) Str::uuid(),
+            'date' => '2026-12-02',
+            'kind' => 'contribution',
+            'amount' => '100000.00',
+            'funding_account_id' => $this->bank,
+            'description' => 'Owner capital injection',
+        ])->assertCreated();
+
+        // 2. Company asset purchase (-20,000 Bank -> Investing & Fixed Assets)
+        $this->postJson('/api/simple/assets', $this->payload([
+            'date' => '2026-12-03',
+            'name' => 'Delivery Van',
+            'category' => 'Vehicles',
+            'quantity' => 1,
+            'purchase_cost' => '20000.00',
+            'acquisition_mode' => 'paid',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        // 3. Stock purchase (-1,000 Bank -> Operating)
+        $this->postJson('/api/simple/stock', $this->payload([
+            'date' => '2026-12-04',
+            'name' => 'Goat',
+            'unit' => 'piece',
+            'quantity' => '10',
+            'total_cost' => '1000.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+        $stockKey = $this->getJson('/api/simple/stock')->assertOk()->json('data.0.key');
+
+        // 4. Customer delivery: 6 pcs sold for 1,500 (COGS 600), 900 paid now (+900 Bank -> Operating, 600 AR)
+        $this->postJson('/api/simple/deliveries', $this->payload([
+            'date' => '2026-12-05',
+            'destination' => 'Dubai Buyer',
+            'stock_key' => $stockKey,
+            'quantity' => '6',
+            'sale_amount' => '1500.00',
+            'paid_amount' => '900.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        // 5. Operating expense (-300 Bank -> Operating)
+        $this->postJson('/api/simple/expenses', $this->payload([
+            'date' => '2026-12-06',
+            'category' => 'Fuel / Petrol',
+            'description' => 'Delivery fuel',
+            'amount' => '300.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated();
+
+        // Income statement: Revenue 1,500 - COGS 600 = Gross Profit 900 (60%) - Expenses 300 = Net 600 (40%)
+        $this->getJson('/api/simple/statements/income-statement?from=2026-12-01&to=2026-12-31')
+            ->assertOk()
+            ->assertJsonPath('total_revenue', '1500.00')
+            ->assertJsonPath('total_cogs', '600.00')
+            ->assertJsonPath('gross_profit', '900.00')
+            ->assertJsonPath('gross_margin_pct', '60.0')
+            ->assertJsonPath('total_expenses', '300.00')
+            ->assertJsonPath('net_income', '600.00')
+            ->assertJsonPath('net_margin_pct', '40.0');
+
+        // Balance sheet as of 2026-12-31: Fixed assets 20,000, unclosed earnings 600, A = L + E balanced!
+        $bs = $this->getJson('/api/simple/statements/balance-sheet?as_of=2026-12-31')
+            ->assertOk()
+            ->assertJsonPath('assets.total_fixed', '20000.00')
+            ->assertJsonPath('equity.current_earnings', '600.00')
+            ->assertJsonPath('balanced', true)
+            ->assertJsonPath('difference', '0.00')
+            ->json();
+        $this->assertSame($bs['assets']['total'], $bs['total_liabilities_and_equity']);
+
+        // Cash flow (2026-12-02 to 2026-12-31): Operating -400 (+900 -1000 -300), Investing -20,000, Financing +100,000
+        $this->getJson('/api/simple/statements/cash-flow?from=2026-12-02&to=2026-12-31')
+            ->assertOk()
+            ->assertJsonPath('operating.total', '-400.00')
+            ->assertJsonPath('investing.total', '-20000.00')
+            ->assertJsonPath('financing.total', '100000.00')
+            ->assertJsonPath('net_change', '79600.00')
+            ->assertJsonPath('reconciled', true)
+            ->assertJsonPath('difference', '0.00');
+
+        foreach (['income-statement', 'balance-sheet', 'cash-flow'] as $stmt) {
+            $this->get('/api/simple/statements/'.$stmt.'/export/pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+            $this->get('/api/simple/statements/'.$stmt.'/export/xlsx')->assertOk();
+        }
+    }
 }

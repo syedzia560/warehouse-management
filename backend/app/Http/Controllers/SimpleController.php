@@ -19,7 +19,7 @@ class SimpleController extends Controller
 
     public const SUPPLY_KINDS = ['salt', 'chemical', 'packing', 'supply'];
 
-    public const EXPENSE_CATEGORIES = ['Warehouse', 'Vehicle', 'Driver', 'Fuel / Petrol', 'Maintenance', 'Salt', 'Salaries', 'Electricity', 'Miscellaneous'];
+    public const EXPENSE_CATEGORIES = ['Warehouse', 'Vehicle', 'Driver', 'Fuel / Petrol', 'Maintenance', 'Salt', 'Chemicals', 'Packing & bags', 'Supplies', 'Salaries', 'Electricity', 'Miscellaneous'];
 
     private function isSupplyItem(?string $kind, ?string $name): bool
     {
@@ -60,6 +60,16 @@ class SimpleController extends Controller
         return 'supply';
     }
 
+    private function supplyExpenseCategory(?string $kind, ?string $name): string
+    {
+        return match ($this->normalizeSupplyKind($kind, $name)) {
+            'salt' => 'Salt',
+            'chemical' => 'Chemicals',
+            'packing' => 'Packing & bags',
+            default => 'Supplies',
+        };
+    }
+
     private function canonicalSkin(?string $name): string
     {
         $trimmed = trim((string) $name);
@@ -85,6 +95,9 @@ class SimpleController extends Controller
             in_array($lower, ['fuel / petrol', 'fuel', 'petrol'], true) => 'Fuel / Petrol',
             in_array($lower, ['maintenance', 'repairs', 'repair'], true) => 'Maintenance',
             in_array($lower, ['salt', 'salt & chemicals'], true) => 'Salt',
+            in_array($lower, ['chemical', 'chemicals'], true) => 'Chemicals',
+            in_array($lower, ['packing', 'packing & bags', 'packaging'], true) => 'Packing & bags',
+            in_array($lower, ['supply', 'supplies', 'other supplies'], true) => 'Supplies',
             in_array($lower, ['warehouse', 'rent'], true) => 'Warehouse',
             in_array($lower, ['vehicle', 'transport'], true) => 'Vehicle',
             $lower === 'driver' => 'Driver',
@@ -171,6 +184,293 @@ class SimpleController extends Controller
         unset($row);
 
         return response()->json(['data' => $rows]);
+    }
+
+    public function collections(Request $r)
+    {
+        $ops = $this->ops($r, 'operations.view');
+        $this->dates($r);
+        $r->validate([
+            'supplier_id' => ['nullable', 'string', 'max:32', 'regex:/^(?:unassigned|[1-9][0-9]*)$/'],
+            'category' => 'nullable|string|max:100',
+        ]);
+        $ids = $this->warehouses($r);
+        $company = $r->user()->company_id;
+        $finance = $r->user()->canDo('finance.view');
+
+        $cancelledPurchaseIds = DB::table('simple_events')
+            ->where('company_id', $company)
+            ->where('source_type', 'purchase')
+            ->where('kind', 'cancel')
+            ->pluck('source_id')
+            ->all();
+
+        $baseQuery = DB::table('material_lots as l')
+            ->join('material_items as i', 'i.id', '=', 'l.material_id')
+            ->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')
+            ->join('material_movements as m', fn ($j) => $j->on('m.lot_id', '=', 'l.id')->where('m.reason', '=', 'purchase'))
+            ->leftJoin('suppliers as s', 's.id', '=', 'l.supplier_id')
+            ->leftJoin('simple_purchases as p', 'p.lot_id', '=', 'l.id')
+            ->where('l.company_id', $company)
+            ->whereIn('l.warehouse_id', $ids)
+            ->when($cancelledPurchaseIds, fn ($q) => $q->where(fn ($sub) => $sub->whereNull('p.id')->orWhereNotIn('p.id', $cancelledPurchaseIds)))
+            ->select(
+                'l.id as lot_id',
+                'l.date',
+                'l.reference as lot_reference',
+                'l.warehouse_id',
+                'l.supplier_id',
+                'w.name as warehouse',
+                's.name as supplier',
+                'i.id as item_id',
+                'i.name as item_name',
+                'i.kind as item_kind',
+                'i.unit',
+                'p.id as purchase_id',
+                'p.pickup_reference',
+                'p.invoice_reference',
+                'p.supplier_invoice_id',
+                'p.unit_price',
+                'p.amount as purchase_amount',
+                'p.line_note',
+                'm.quantity',
+                'm.value_aed'
+            );
+
+        $allSkinLots = (clone $baseQuery)->get()->filter(fn ($row) => ! $this->isSupplyItem($row->item_kind ?? null, $row->item_name))->values();
+        $hasUnassigned = $allSkinLots->contains(fn ($row) => $row->supplier_id === null);
+
+        $supplierMap = DB::table('suppliers')
+            ->where('company_id', $company)
+            ->where('active', true)
+            ->orderBy('name')
+            ->pluck('name', 'id')
+            ->all();
+        foreach ($allSkinLots as $row) {
+            if ($row->supplier_id && $row->supplier && ! isset($supplierMap[$row->supplier_id])) {
+                $supplierMap[$row->supplier_id] = $row->supplier;
+            }
+        }
+        asort($supplierMap, SORT_NATURAL | SORT_FLAG_CASE);
+        $suppliers = [];
+        foreach ($supplierMap as $sid => $sname) {
+            $suppliers[] = ['id' => (int) $sid, 'name' => $sname];
+        }
+
+        $supplierFilter = $r->filled('supplier_id') ? (string) $r->input('supplier_id') : null;
+        $categoryFilter = $r->filled('category') ? $this->canonicalSkin((string) $r->input('category')) : null;
+        $from = $r->input('from');
+        $to = $r->input('to');
+
+        $filteredLots = $allSkinLots->filter(function ($row) use ($from, $to, $supplierFilter, $categoryFilter) {
+            if ($from && $row->date < $from) {
+                return false;
+            }
+            if ($to && $row->date > $to) {
+                return false;
+            }
+            if ($supplierFilter === 'unassigned') {
+                if ($row->supplier_id !== null) {
+                    return false;
+                }
+            } elseif ($supplierFilter !== null) {
+                if ((string) ($row->supplier_id ?? '') !== $supplierFilter) {
+                    return false;
+                }
+            }
+            if ($categoryFilter !== null && mb_strtolower($this->canonicalSkin($row->item_name)) !== mb_strtolower($categoryFilter)) {
+                return false;
+            }
+
+            return true;
+        })->values();
+
+        $lotIds = $filteredLots->pluck('lot_id')->unique()->values()->all();
+        $lotBalances = $lotIds
+            ? DB::table('material_movements')
+                ->whereIn('lot_id', $lotIds)
+                ->selectRaw('lot_id, ROUND(COALESCE(SUM(quantity),0),3) as available')
+                ->groupBy('lot_id')
+                ->get()
+                ->keyBy('lot_id')
+            : collect();
+
+        $invoiceBalanceCache = [];
+        $byCategory = [];
+        foreach (self::SKIN_CATEGORIES as $skin) {
+            $entry = ['name' => $skin, 'unit' => 'piece', 'pieces_in' => '0.000', 'available' => '0.000'];
+            if ($finance) {
+                $entry['purchase_total'] = '0.00';
+                $entry['avg_purchase_price'] = '0.00';
+            }
+            $byCategory[$skin] = $entry;
+        }
+
+        $groups = [];
+        foreach ($filteredLots as $row) {
+            $cat = $this->canonicalSkin($row->item_name);
+            $qty = bcadd((string) $row->quantity, '0', 3);
+            $avail = bcadd((string) ($lotBalances->get($row->lot_id)?->available ?? '0'), '0', 3);
+            if (bccomp($avail, '0', 3) < 0) {
+                $avail = '0.000';
+            }
+            $val = Decimal::money((string) ($row->purchase_amount ?? $row->value_aed ?? '0'));
+            $unitPrice = $row->unit_price !== null
+                ? Decimal::money((string) $row->unit_price)
+                : (bccomp($qty, '0', 3) > 0 ? bcdiv($val, $qty, 2) : '0.00');
+
+            if (! isset($byCategory[$cat])) {
+                $byCategory[$cat] = ['name' => $cat, 'unit' => $row->unit, 'pieces_in' => '0.000', 'available' => '0.000'];
+                if ($finance) {
+                    $byCategory[$cat]['purchase_total'] = '0.00';
+                    $byCategory[$cat]['avg_purchase_price'] = '0.00';
+                }
+            }
+            $byCategory[$cat]['pieces_in'] = bcadd($byCategory[$cat]['pieces_in'], $qty, 3);
+            $byCategory[$cat]['available'] = bcadd($byCategory[$cat]['available'], $avail, 3);
+            if ($finance) {
+                $byCategory[$cat]['purchase_total'] = bcadd($byCategory[$cat]['purchase_total'], $val, 2);
+            }
+
+            $itemEntry = [
+                'lot_id' => (int) $row->lot_id,
+                'reference' => $row->lot_reference,
+                'name' => $cat,
+                'unit' => $row->unit,
+                'quantity' => $qty,
+                'available' => $avail,
+                'note' => $row->line_note,
+            ];
+            if ($finance) {
+                $itemEntry['unit_price'] = $unitPrice;
+                $itemEntry['amount'] = $val;
+            }
+
+            $groupKey = $row->pickup_reference ? 'pkp:'.$row->pickup_reference : 'lot:'.$row->lot_id;
+            if (! isset($groups[$groupKey])) {
+                $groups[$groupKey] = [
+                    'id' => (int) ($row->purchase_id ?? $row->lot_id),
+                    'sort_id' => (int) $row->lot_id,
+                    'reference' => $row->pickup_reference ?: $row->lot_reference,
+                    'is_pickup' => (bool) $row->pickup_reference,
+                    'date' => $row->date,
+                    'warehouse_id' => (int) $row->warehouse_id,
+                    'warehouse' => $row->warehouse,
+                    'supplier_id' => $row->supplier_id ? (int) $row->supplier_id : null,
+                    'supplier' => $row->supplier ?: 'Direct / Unassigned',
+                    'invoice_reference' => $row->invoice_reference,
+                    'supplier_invoice_id' => $row->supplier_invoice_id ? (int) $row->supplier_invoice_id : null,
+                    'items' => [$itemEntry],
+                    'categories' => ['Goat' => '0.000', 'Cow' => '0.000', 'Sheep' => '0.000', 'Camel' => '0.000', 'Other' => '0.000'],
+                ];
+            } else {
+                $groups[$groupKey]['items'][] = $itemEntry;
+                if ((int) $row->lot_id > $groups[$groupKey]['sort_id']) {
+                    $groups[$groupKey]['sort_id'] = (int) $row->lot_id;
+                }
+            }
+            $bucket = in_array($cat, self::SKIN_CATEGORIES, true) ? $cat : 'Other';
+            $groups[$groupKey]['categories'][$bucket] = bcadd($groups[$groupKey]['categories'][$bucket], $qty, 3);
+        }
+
+        $totalPieces = '0.000';
+        $totalAvailable = '0.000';
+        $totalAmount = '0.00';
+        $totalPaid = '0.00';
+        $totalDue = '0.00';
+        $seenInvoiceIds = [];
+
+        $rows = [];
+        foreach ($groups as $g) {
+            $qty = Decimal::sum(array_column($g['items'], 'quantity'), 3);
+            $avail = Decimal::sum(array_column($g['items'], 'available'), 3);
+            $units = array_values(array_unique(array_column($g['items'], 'unit')));
+            $unitLabel = count($units) === 1 ? $units[0] : 'piece';
+
+            $totalPieces = bcadd($totalPieces, $qty, 3);
+            $totalAvailable = bcadd($totalAvailable, $avail, 3);
+
+            $out = [
+                'id' => $g['id'],
+                'source' => 'collection',
+                'reference' => $g['reference'],
+                'is_pickup' => $g['is_pickup'],
+                'date' => $g['date'],
+                'warehouse_id' => $g['warehouse_id'],
+                'warehouse' => $g['warehouse'],
+                'supplier_id' => $g['supplier_id'],
+                'supplier' => $g['supplier'],
+                'invoice_reference' => $g['invoice_reference'],
+                'quantity' => $qty,
+                'available' => $avail,
+                'unit' => $unitLabel,
+                'categories' => $g['categories'],
+                'items' => $g['items'],
+                '_sort_id' => $g['sort_id'],
+            ];
+
+            if ($finance) {
+                $amount = Decimal::sum(array_column($g['items'], 'amount'));
+                $due = '0.00';
+                if ($g['supplier_invoice_id'] && $categoryFilter === null) {
+                    $invId = $g['supplier_invoice_id'];
+                    if (! isset($invoiceBalanceCache[$invId])) {
+                        $invoiceBalanceCache[$invId] = $ops->supplierInvoiceBalance($invId)['outstanding'];
+                    }
+                    $due = ! isset($seenInvoiceIds[$invId]) ? $invoiceBalanceCache[$invId] : '0.00';
+                    $seenInvoiceIds[$invId] = true;
+                    if (bccomp($due, $amount, 2) > 0) {
+                        $due = $amount;
+                    }
+                }
+                $paid = bcsub($amount, $due, 2);
+                $out['amount'] = $amount;
+                $out['paid_amount'] = $paid;
+                $out['amount_due'] = $due;
+                $out['payment_status'] = bccomp($due, '0', 2) <= 0
+                    ? 'paid'
+                    : (bccomp($paid, '0', 2) > 0 ? 'partial' : 'unpaid');
+                $totalAmount = bcadd($totalAmount, $amount, 2);
+                $totalPaid = bcadd($totalPaid, $paid, 2);
+                $totalDue = bcadd($totalDue, $due, 2);
+            }
+
+            $rows[] = $out;
+        }
+
+        usort($rows, fn ($a, $b) => strcmp((string) $b['date'], (string) $a['date']) ?: ($b['_sort_id'] <=> $a['_sort_id']));
+        foreach ($rows as &$row) {
+            unset($row['_sort_id']);
+        }
+        unset($row);
+
+        if ($finance) {
+            foreach ($byCategory as &$cat) {
+                $cat['avg_purchase_price'] = bccomp($cat['pieces_in'], '0', 3) > 0
+                    ? bcdiv($cat['purchase_total'], $cat['pieces_in'], 2)
+                    : '0.00';
+            }
+            unset($cat);
+        }
+
+        $totals = [
+            'pickups_count' => count($rows),
+            'pieces' => $totalPieces,
+            'available' => $totalAvailable,
+            'by_category' => array_values($byCategory),
+        ];
+        if ($finance) {
+            $totals['amount'] = $totalAmount;
+            $totals['paid_amount'] = $totalPaid;
+            $totals['amount_due'] = $totalDue;
+        }
+
+        return response()->json([
+            'data' => $rows,
+            'suppliers' => $suppliers,
+            'has_unassigned' => $hasUnassigned,
+            'totals' => $totals,
+        ]);
     }
 
     public function supplies(Request $r)
@@ -933,6 +1233,50 @@ class SimpleController extends Controller
             $e->cancelled = false;
             $rows[] = $e;
         }
+        $usageEvents = DB::table('simple_events as ev')
+            ->join('material_items as i', 'i.id', '=', 'ev.source_id')
+            ->leftJoin('warehouses as w', 'w.id', '=', 'ev.warehouse_id')
+            ->leftJoin('journal_entries as j', 'j.id', '=', 'ev.journal_entry_id')
+            ->where('ev.company_id', $r->user()->company_id)
+            ->where('ev.source_type', 'material')
+            ->where('ev.kind', 'usage')
+            ->whereIn('ev.warehouse_id', $ids)
+            ->select('ev.id', 'ev.warehouse_id', 'ev.journal_entry_id', 'ev.date', 'ev.reason', 'ev.payload', 'i.name as item_name', 'i.kind as item_kind', 'i.unit as item_unit', 'w.name as warehouse', 'j.reference as journal_reference')
+            ->get();
+        foreach ($usageEvents as $ev) {
+            $payload = json_decode((string) $ev->payload, true) ?: [];
+            $cost = Decimal::money((string) ($payload['cost'] ?? '0'));
+            if (bccomp($cost, '0', 2) <= 0) {
+                continue;
+            }
+            $qtyRaw = bcadd((string) ($payload['quantity'] ?? '0'), '0', 3);
+            $qtyClean = rtrim(rtrim($qtyRaw, '0'), '.') ?: '0';
+            $unitLabel = $ev->item_unit === 'piece' ? ($qtyClean === '1' ? 'piece' : 'pieces') : (string) $ev->item_unit;
+            $reason = trim((string) ($ev->reason ?? ''));
+            $summaryText = 'Used '.$qtyClean.' '.$unitLabel.' '.$ev->item_name;
+            $description = $reason !== '' ? $summaryText.' · '.$reason : $summaryText;
+            $category = $this->isSupplyItem($ev->item_kind, $ev->item_name)
+                ? $this->supplyExpenseCategory($ev->item_kind, $ev->item_name)
+                : 'Warehouse';
+            $rows[] = (object) [
+                'id' => $ev->id,
+                'warehouse_id' => $ev->warehouse_id,
+                'employee_id' => null,
+                'journal_entry_id' => $ev->journal_entry_id,
+                'reference' => $ev->journal_reference ?: 'SUP-USE-'.$ev->id,
+                'date' => $ev->date,
+                'description' => mb_substr($description, 0, 255),
+                'category' => $category,
+                'amount' => $cost,
+                'warehouse' => $ev->warehouse,
+                'source' => 'supply-usage',
+                'supply_name' => $ev->item_name,
+                'supply_quantity' => $qtyClean,
+                'supply_unit' => $unitLabel,
+                'cancelled' => false,
+                'can_cancel' => false,
+            ];
+        }
         $jIds = array_values(array_unique(array_filter(array_map(fn ($x) => $x->journal_entry_id ?? null, $rows))));
         $payAccounts = $jIds ? DB::table('journal_entry_lines as l')
             ->join('accounts as a', 'a.id', '=', 'l.account_id')
@@ -980,9 +1324,11 @@ class SimpleController extends Controller
             } else {
                 $x->paid_amount = $x->cancelled ? '0.00' : Decimal::money((string) $x->amount);
                 $x->amount_due = '0.00';
-                $x->payment_account = $creditLines->isNotEmpty()
-                    ? $creditLines->pluck('name')->unique()->implode(', ')
-                    : null;
+                $x->payment_account = $x->source === 'supply-usage'
+                    ? 'Supplies inventory'
+                    : ($creditLines->isNotEmpty()
+                        ? $creditLines->pluck('name')->unique()->implode(', ')
+                        : null);
             }
         }
         $this->dates($r);
