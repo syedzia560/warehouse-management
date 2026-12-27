@@ -11,9 +11,22 @@ use RuntimeException;
 
 class OwnerSeeder extends Seeder
 {
+    public const OWNER_EMAIL = 'owner@codevancesolutions.com';
+
+    public const OWNER_NAME = 'Owner';
+
+    public const OWNER_PASSWORD = 'K9#mP4!vR2@xL8%qW5';
+
     public function run(): void
     {
-        $this->call(DatabaseSeeder::class);
+        $hasOwnerRole = DB::table('roles')
+            ->where('name', 'Owner')
+            ->whereNull('company_id')
+            ->exists();
+
+        if (! $hasOwnerRole) {
+            $this->call(DatabaseSeeder::class);
+        }
 
         if (User::exists()) {
             $this->command?->info('Initial user already exists; skipping OwnerSeeder.');
@@ -21,28 +34,10 @@ class OwnerSeeder extends Seeder
             return;
         }
 
-        $email = config('security.owner_email');
-        $name = config('security.owner_name');
-        $password = config('security.owner_password');
-
-        if (! app()->configurationIsCached()) {
-            $email ??= env('OWNER_EMAIL');
-            $name ??= env('OWNER_NAME', 'Super Admin');
-            $password ??= env('OWNER_PASSWORD');
-        }
-
-        $email = trim((string) ($email ?? ''));
-        $name = trim((string) ($name ?: 'Super Admin'));
-        $password = (string) ($password ?? '');
-
-        if ($email === '' || $password === '') {
-            throw new RuntimeException('Set OWNER_EMAIL and OWNER_PASSWORD in backend/.env before running OwnerSeeder.');
-        }
-
         $data = [
-            'email' => $email,
-            'name' => $name,
-            'password' => $password,
+            'email' => self::OWNER_EMAIL,
+            'name' => self::OWNER_NAME,
+            'password' => self::OWNER_PASSWORD,
         ];
 
         $validator = Validator::make($data, [

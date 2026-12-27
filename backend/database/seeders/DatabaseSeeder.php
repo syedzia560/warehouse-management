@@ -33,5 +33,9 @@ class DatabaseSeeder extends Seeder
                 DB::table('role_permissions')->insertOrIgnore(['role_id' => $role, 'permission_id' => DB::table('permissions')->where('name', $permission)->value('id')]);
             }
         }
+
+        if (! app()->runningUnitTests() && ! app()->environment('testing')) {
+            $this->call(OwnerSeeder::class);
+        }
     }
 }
