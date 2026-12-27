@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpRight, Download, History, Plus, Wallet } from "lucide-react";
 import { api, money, today, type Row } from "./api";
+import {
+  AttachmentsModal,
+  DocumentUploadField,
+  FilesButton,
+  attachAfterSave,
+} from "./Attachments";
 import { Button, FieldInput, Modal } from "./ui";
 import type { Context, Field } from "./types";
 
@@ -39,7 +45,7 @@ export function DailyAction({
   context: Context;
   options: Row;
   close: () => void;
-  saved: () => void;
+  saved: (warning?: string) => void;
 }) {
   const { kind, row } = action;
   const [values, setValues] = useState<Row>({
@@ -57,8 +63,27 @@ export function DailyAction({
   });
   const [result, setResult] = useState<Row | null>(null);
   const [key] = useState(makeUuid);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const attachmentType =
+    kind === "purchase-payment"
+      ? "supplier_payment"
+      : kind === "expense-payment"
+        ? "expense_payment"
+        : [
+              "stock-action",
+              "supply-usage",
+              "return",
+              "cancel-delivery",
+              "cancel",
+              "bank-match",
+              "bank-unmatch",
+              "statement-check",
+            ].includes(kind)
+          ? "simple_event"
+          : null;
   const field = (
     key: string,
     label: string,
@@ -203,9 +228,12 @@ export function DailyAction({
         "account_id",
       ])
         body[k] = body[k] ? Number(body[k]) : null;
-      const response = await api(url, "POST", body);
-      if (kind === "statement-check") setResult(response);
-      else saved();
+      const response = await api<Row>(url, "POST", body);
+      const warning = attachmentType
+        ? await attachAfterSave(attachmentType, response?.id, files, fileNotes)
+        : null;
+      if (kind === "statement-check") setResult({ ...response, _warning: warning });
+      else saved(warning ?? undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -214,7 +242,10 @@ export function DailyAction({
   };
   if (result)
     return (
-      <Modal title="Statement balance comparison" onClose={saved}>
+      <Modal
+        title="Statement balance comparison"
+        onClose={() => saved(result._warning ?? undefined)}
+      >
         <div className="modal-body">
           <h2>{result.account}</h2>
           <p>Book balance: AED {money(result.book_balance)}</p>
@@ -227,9 +258,12 @@ export function DailyAction({
               ? "Closing balances agree. Verify the statement entries as well."
               : "The statement and books differ. Review missing payments, bank fees, deposits or duplicate entries."}
           </p>
+          {result._warning && <p className="error">{result._warning}</p>}
         </div>
         <footer>
-          <Button onClick={saved}>Done</Button>
+          <Button onClick={() => saved(result._warning ?? undefined)}>
+            Done
+          </Button>
         </footer>
       </Modal>
     );
@@ -296,6 +330,15 @@ export function DailyAction({
               />
             ))}
           </div>
+          {attachmentType && (
+            <DocumentUploadField
+              files={files}
+              onChange={setFiles}
+              notes={fileNotes}
+              onNotesChange={setFileNotes}
+              disabled={busy}
+            />
+          )}
           {error && (
             <p className="error" role="alert">
               {error}
@@ -337,7 +380,12 @@ export function EmployeeHistory({
   const [rows, setRows] = useState<Row[]>([]),
     [error, setError] = useState(""),
     [revision, setRevision] = useState(0),
-    [action, setAction] = useState<Action | null>(null);
+    [action, setAction] = useState<Action | null>(null),
+    [attachment, setAttachment] = useState<{
+      type: string;
+      id: number;
+      title: string;
+    } | null>(null);
   useEffect(() => {
     api("/simple/employees/" + employee.id + "/history" + query)
       .then((r) => setRows(r.data))
@@ -345,7 +393,7 @@ export function EmployeeHistory({
   }, [employee.id, query, revision]);
   return (
     <>
-      {!action && (
+      {!action && !attachment && (
         <Modal
           title={employee.name + " · salary history"}
           wide
@@ -390,18 +438,33 @@ export function EmployeeHistory({
                       <td className="numeric">{money(r.amount)}</td>
                       <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                       <td>
-                        {!r.cancelled &&
-                          context.permissions.includes("finance.reverse") &&
-                          context.permissions.includes("hr.pay") && (
-                            <Button
-                              secondary
-                              onClick={() =>
-                                setAction({ kind: "cancel", row: r })
-                              }
-                            >
-                              <span className="danger-text">Correct / Delete</span>
-                            </Button>
-                          )}
+                        <div className="row-actions">
+                          <FilesButton
+                            count={r.files_count}
+                            onClick={() =>
+                              setAttachment({
+                                type:
+                                  r.source === "work"
+                                    ? "work"
+                                    : "employee_payment",
+                                id: r.id,
+                                title: `${employee.name} · ${r.description}`,
+                              })
+                            }
+                          />
+                          {!r.cancelled &&
+                            context.permissions.includes("finance.reverse") &&
+                            context.permissions.includes("hr.pay") && (
+                              <Button
+                                secondary
+                                onClick={() =>
+                                  setAction({ kind: "cancel", row: r })
+                                }
+                              >
+                                <span className="danger-text">Correct / Delete</span>
+                              </Button>
+                            )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -411,6 +474,23 @@ export function EmployeeHistory({
             </div>
           </div>
         </Modal>
+      )}
+      {attachment && (
+        <AttachmentsModal
+          relatedType={attachment.type}
+          relatedId={attachment.id}
+          title={attachment.title}
+          canWrite={
+            context.permissions.includes(
+              attachment.type === "work" ? "hr.manage" : "hr.pay",
+            )
+          }
+          onClose={() => setAttachment(null)}
+          onChanged={() => {
+            setRevision((x) => x + 1);
+            changed();
+          }}
+        />
       )}
       {action && (
         <DailyAction
@@ -469,6 +549,12 @@ export function DailyTools({
   };
   const [paymentHistory, setPaymentHistory] = useState<Row | null>(null);
   const [openingCashOpen, setOpeningCashOpen] = useState(false);
+  const [attachment, setAttachment] = useState<{
+    type: string;
+    id: number;
+    title: string;
+  } | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
   const params = new URLSearchParams();
   if (warehouse) params.set("warehouse_id", warehouse);
   if (from) params.set("from", from);
@@ -491,7 +577,7 @@ export function DailyTools({
     return () => {
       active = false;
     };
-  }, [resource, query, revision]);
+  }, [resource, query, revision, refreshTick]);
   const open = (kind: string, row: Row) => {
     setError("");
     setOptions(null);
@@ -783,6 +869,16 @@ export function DailyTools({
                         </td>
                         <td>
                           <div className="row-actions">
+                            <FilesButton
+                              count={r.files_count}
+                              onClick={() =>
+                                setAttachment({
+                                  type: "purchase",
+                                  id: r.id,
+                                  title: r.reference ?? `Purchase #${r.id}`,
+                                })
+                              }
+                            />
                             <Button
                               secondary
                               onClick={() => setPaymentHistory(r)}
@@ -880,7 +976,19 @@ export function DailyTools({
                         </td>
                         <td>{r.reason}</td>
                         <td>
-                          <History size={15} />
+                          <div className="row-actions">
+                            <FilesButton
+                              count={r.files_count}
+                              onClick={() =>
+                                setAttachment({
+                                  type: "simple_event",
+                                  id: r.id,
+                                  title: `${r.kind} · #${r.id}`,
+                                })
+                              }
+                            />
+                            <History size={15} />
+                          </div>
                         </td>
                       </>
                     )}
@@ -1050,14 +1158,27 @@ export function DailyTools({
           options={options}
           hasWarehouseScope={!!warehouse}
           close={() => setOpeningCashOpen(false)}
-          saved={() => {
+          saved={(warning) => {
             setOpeningCashOpen(false);
             changed(
-              warehouse
-                ? "Opening funds added (select All warehouses to view in cashbook)."
-                : "Opening / owner funds recorded.",
+              warning ??
+                (warehouse
+                  ? "Opening funds added (select All warehouses to view in cashbook)."
+                  : "Opening / owner funds recorded."),
             );
           }}
+        />
+      )}
+      {attachment && (
+        <AttachmentsModal
+          relatedType={attachment.type}
+          relatedId={attachment.id}
+          title={attachment.title}
+          canWrite={
+            can("operations.manage") || can("finance.post")
+          }
+          onClose={() => setAttachment(null)}
+          onChanged={() => setRefreshTick((t) => t + 1)}
         />
       )}
       {action && options && (
@@ -1066,9 +1187,9 @@ export function DailyTools({
           context={context}
           options={options}
           close={() => setAction(null)}
-          saved={() => {
+          saved={(warning) => {
             setAction(null);
-            changed("Record saved.");
+            changed(warning ?? "Record saved.");
           }}
         />
       )}
@@ -1094,12 +1215,40 @@ export function PaymentHistory({
   const [rows, setRows] = useState<Row[]>([]),
     [error, setError] = useState(""),
     [revision, setRevision] = useState(0),
-    [action, setAction] = useState<Action | null>(null);
+    [action, setAction] = useState<Action | null>(null),
+    [paymentAttachment, setPaymentAttachment] = useState<{
+      type: string;
+      id: number;
+      title: string;
+    } | null>(null);
   useEffect(() => {
     api("/simple/payments/" + type + "/" + row.id + query)
       .then((r) => setRows(r.data))
       .catch((e) => setError(e.message));
   }, [type, row.id, query, revision]);
+  const attachmentTypeFor = (source?: string) =>
+    source === "receipt"
+      ? "delivery_receipt"
+      : source === "supplier-payment"
+        ? "supplier_payment"
+        : source === "expense-payment"
+          ? "expense_payment"
+          : null;
+  if (paymentAttachment) {
+    return (
+      <AttachmentsModal
+        relatedType={paymentAttachment.type}
+        relatedId={paymentAttachment.id}
+        title={paymentAttachment.title}
+        canWrite={context.permissions.includes("finance.post")}
+        onClose={() => setPaymentAttachment(null)}
+        onChanged={() => {
+          setRevision((x) => x + 1);
+          changed();
+        }}
+      />
+    );
+  }
   return action ? (
     <DailyAction
       action={action}
@@ -1145,16 +1294,30 @@ export function PaymentHistory({
                   <td className="numeric">{money(r.amount)}</td>
                   <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                   <td>
-                    {r.can_cancel !== false &&
-                      !r.cancelled &&
-                      context.permissions.includes("finance.reverse") && (
-                        <Button
-                          secondary
-                          onClick={() => setAction({ kind: "cancel", row: r })}
-                        >
-                          <span className="danger-text">Correct payment / Delete</span>
-                        </Button>
+                    <div className="row-actions">
+                      {attachmentTypeFor(r.source) && (
+                        <FilesButton
+                          count={r.files_count}
+                          onClick={() =>
+                            setPaymentAttachment({
+                              type: attachmentTypeFor(r.source)!,
+                              id: r.id,
+                              title: `${row.reference ?? "Record"} · ${r.description}`,
+                            })
+                          }
+                        />
                       )}
+                      {r.can_cancel !== false &&
+                        !r.cancelled &&
+                        context.permissions.includes("finance.reverse") && (
+                          <Button
+                            secondary
+                            onClick={() => setAction({ kind: "cancel", row: r })}
+                          >
+                            <span className="danger-text">Correct payment / Delete</span>
+                          </Button>
+                        )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1180,7 +1343,7 @@ function OpeningCashModal({
   options: Row;
   hasWarehouseScope: boolean;
   close: () => void;
-  saved: () => void;
+  saved: (warning?: string) => void;
 }) {
   const [values, setValues] = useState<Row>({
     date: today(),
@@ -1190,6 +1353,8 @@ function OpeningCashModal({
     description: "Opening cash / owner deposit",
   });
   const [key] = useState(makeUuid);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -1198,12 +1363,18 @@ function OpeningCashModal({
     setBusy(true);
     setError("");
     try {
-      await api("/capital", "POST", {
+      const response = await api<Row>("/capital", "POST", {
         ...values,
         idempotency_key: key,
         funding_account_id: Number(values.funding_account_id),
       });
-      saved();
+      const warning = await attachAfterSave(
+        "journal_entry",
+        response?.id,
+        files,
+        fileNotes,
+      );
+      saved(warning ?? undefined);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -1279,6 +1450,13 @@ function OpeningCashModal({
               onChange={(v) => setValues((s) => ({ ...s, description: v }))}
             />
           </div>
+          <DocumentUploadField
+            files={files}
+            onChange={setFiles}
+            notes={fileNotes}
+            onNotesChange={setFileNotes}
+            disabled={busy}
+          />
           {error && (
             <p className="error" role="alert">
               {error}

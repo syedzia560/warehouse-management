@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Files\ListRecordFilesAction;
 use App\Http\Controllers\Concerns\DailyAccounts;
 use App\Services\Audit;
 use App\Services\Decimal;
@@ -769,7 +770,7 @@ class SimpleController extends Controller
         return response()->json($result);
     }
 
-    private function createLotReceipt(Operations $ops, Request $r, int $warehouseId, string $date, ?int $supplierId, string $name, string $unit, string $quantity, string $totalCost, ?int $fundingId, ?string $invoiceRef, ?string $dueOn, ?int $invoiceId, string $suffix = '', ?string $pickupRef = null, ?string $unitPrice = null, ?string $lineNote = null, ?int $existingJournalId = null, bool $useSharedJournal = false, string $kind = 'skin'): int
+    private function createLotReceipt(Operations $ops, Request $r, int $warehouseId, string $date, ?int $supplierId, string $name, string $unit, string $quantity, string $totalCost, ?int $fundingId, ?string $invoiceRef, ?string $dueOn, ?int $invoiceId, string $suffix = '', ?string $pickupRef = null, ?string $unitPrice = null, ?string $lineNote = null, ?int $existingJournalId = null, bool $useSharedJournal = false, string $kind = 'skin'): array
     {
         $name = $this->canonicalSkin($name);
         $item = DB::table('material_items')->where('company_id', $r->user()->company_id)->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first();
@@ -783,10 +784,10 @@ class SimpleController extends Controller
             DB::table('supplier_invoice_matches')->insert(['invoice_id' => $invoiceId, 'material_lot_id' => $id, 'amount' => $totalCost]);
         }
         $computedUnitPrice = $unitPrice !== null && $unitPrice !== '' ? Decimal::money($unitPrice) : (bccomp($quantity, '0', 3) > 0 ? bcdiv($totalCost, $quantity, 2) : '0.00');
-        $ops->insert('simple_purchases', ['warehouse_id' => $warehouseId, 'lot_id' => $id, 'supplier_invoice_id' => $invoiceId, 'invoice_reference' => $invoiceRef, 'pickup_reference' => $pickupRef, 'due_on' => $dueOn, 'funding_account_id' => $fundingId, 'amount' => $totalCost, 'unit_price' => $computedUnitPrice, 'line_note' => $lineNote, 'created_by' => $r->user()->id]);
+        $purchaseId = $ops->insert('simple_purchases', ['warehouse_id' => $warehouseId, 'lot_id' => $id, 'supplier_invoice_id' => $invoiceId, 'invoice_reference' => $invoiceRef, 'pickup_reference' => $pickupRef, 'due_on' => $dueOn, 'funding_account_id' => $fundingId, 'amount' => $totalCost, 'unit_price' => $computedUnitPrice, 'line_note' => $lineNote, 'created_by' => $r->user()->id]);
         Audit::record('stock_received', 'material_lots', $id);
 
-        return $id;
+        return ['lot_id' => $id, 'purchase_id' => $purchaseId];
     }
 
     private function receiveLot(Request $r, string $namespace, string $defaultKind)
@@ -838,9 +839,9 @@ class SimpleController extends Controller
             if (! $funding && bccomp($d['total_cost'], '0', 2) > 0) {
                 $invoice = $ops->insert('supplier_invoices', ['warehouse_id' => $d['warehouse_id'], 'supplier_id' => $supplier, 'reference' => $d['invoice_reference'], 'date' => $d['date'], 'due_on' => $d['due_on'] ?? $d['date'], 'amount' => $d['total_cost']]);
             }
-            $id = $this->createLotReceipt($ops, $r, $d['warehouse_id'], $d['date'], $supplier ? (int) $supplier : null, $d['name'], $d['unit'], (string) $d['quantity'], (string) $d['total_cost'], $funding ? (int) $funding : null, $d['invoice_reference'] ?? null, $d['due_on'] ?? null, $invoice, '', null, $d['unit_price'] ?? null, null, null, false, $resolvedKind);
+            $created = $this->createLotReceipt($ops, $r, $d['warehouse_id'], $d['date'], $supplier ? (int) $supplier : null, $d['name'], $d['unit'], (string) $d['quantity'], (string) $d['total_cost'], $funding ? (int) $funding : null, $d['invoice_reference'] ?? null, $d['due_on'] ?? null, $invoice, '', null, $d['unit_price'] ?? null, null, null, false, $resolvedKind);
 
-            return ['id' => $id];
+            return ['id' => $created['lot_id'], 'purchase_id' => $created['purchase_id']];
         }), 201);
     }
 
@@ -943,8 +944,9 @@ class SimpleController extends Controller
             }
 
             $ids = [];
+            $firstPurchaseId = null;
             foreach ($normalized as $idx => $item) {
-                $ids[] = $this->createLotReceipt(
+                $created = $this->createLotReceipt(
                     $ops,
                     $r,
                     $d['warehouse_id'],
@@ -965,10 +967,12 @@ class SimpleController extends Controller
                     $journalId,
                     true,
                 );
+                $ids[] = $created['lot_id'];
+                $firstPurchaseId ??= $created['purchase_id'];
             }
             $ops->insert('simple_events', ['kind' => 'pickup', 'source_type' => 'supplier', 'source_id' => $partner->id, 'warehouse_id' => $d['warehouse_id'], 'date' => $d['date'], 'reason' => 'Facility pickup '.$pickupRef.': '.$partner->name, 'payload' => json_encode(['pickup_reference' => $pickupRef, 'lot_ids' => $ids, 'total_cost' => $grandTotal, 'paid_amount' => $paidNow]), 'journal_entry_id' => $journalId, 'created_by' => $r->user()->id]);
 
-            return ['reference' => $pickupRef, 'count' => count($ids), 'ids' => $ids, 'total_cost' => $grandTotal, 'paid_amount' => $paidNow, 'amount_due' => bcsub($grandTotal, $paidNow, 2)];
+            return ['reference' => $pickupRef, 'count' => count($ids), 'ids' => $ids, 'purchase_id' => $firstPurchaseId, 'total_cost' => $grandTotal, 'paid_amount' => $paidNow, 'amount_due' => bcsub($grandTotal, $paidNow, 2)];
         }), 201);
     }
 
@@ -1210,6 +1214,11 @@ class SimpleController extends Controller
         $this->dates($r);
         $rows = array_values(array_filter($rows, fn ($x) => (! $r->filled('from') || $x->date >= $r->input('from')) && (! $r->filled('to') || $x->date <= $r->input('to'))));
         usort($rows, fn ($a, $b) => strcmp((string) ($b->date ?? ''), (string) ($a->date ?? '')));
+        $simpleDelIds = array_map(fn ($x) => $x->id, array_filter($rows, fn ($x) => ($x->source ?? '') === 'simple'));
+        $delFileCounts = ListRecordFilesAction::countsFor($r->user()->company_id, 'delivery', $simpleDelIds);
+        foreach ($rows as $x) {
+            $x->files_count = ($x->source ?? '') === 'simple' ? ($delFileCounts[$x->id] ?? 0) : 0;
+        }
 
         return response()->json(['data' => $rows]);
     }
@@ -1334,6 +1343,11 @@ class SimpleController extends Controller
         $this->dates($r);
         $rows = array_values(array_filter($rows, fn ($x) => (! $r->filled('from') || $x->date >= $r->input('from')) && (! $r->filled('to') || $x->date <= $r->input('to'))));
         usort($rows, fn ($a, $b) => strcmp((string) ($b->date ?? ''), (string) ($a->date ?? '')));
+        $expFileIds = array_map(fn ($x) => $x->id, array_filter($rows, fn ($x) => ($x->source ?? '') === 'expense'));
+        $expFileCounts = ListRecordFilesAction::countsFor($r->user()->company_id, 'expense', $expFileIds);
+        foreach ($rows as $x) {
+            $x->files_count = ($x->source ?? '') === 'expense' ? ($expFileCounts[$x->id] ?? 0) : 0;
+        }
 
         return response()->json(['data' => $rows]);
     }
@@ -1392,6 +1406,11 @@ class SimpleController extends Controller
             $payable = bcsub(bcsub($accrued, $nonAdvancePaid, 2), $deductions, 2);
             $rows[] = ['id' => $e->id, 'name' => $e->name, 'job_title' => $e->job_title, 'notes' => $e->notes, 'warehouse' => $e->warehouse, 'warehouse_id' => $e->warehouse_id, 'payment_basis' => $e->payment_basis, 'rate' => Decimal::money((string) $e->rate), 'phone' => $e->phone, 'active' => (bool) $e->active, 'accrued' => $accrued, 'paid' => Decimal::money($wagesPaid), 'deductions' => $deductions, 'payable' => $payable, 'advances' => $advance];
         }
+        $empFileCounts = ListRecordFilesAction::countsFor($r->user()->company_id, 'employee', array_column($rows, 'id'));
+        foreach ($rows as &$row) {
+            $row['files_count'] = $empFileCounts[$row['id']] ?? 0;
+        }
+        unset($row);
 
         return response()->json(['data' => $rows]);
     }

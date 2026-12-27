@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Concerns;
 
+use App\Actions\Files\ListRecordFilesAction;
 use App\Services\Audit;
 use App\Services\Decimal;
 use App\Services\DocumentExport;
@@ -157,6 +158,10 @@ trait DailyAccounts
             $result[] = $p;
         }
         usort($result, fn ($a, $b) => strcmp((string) $b->date, (string) $a->date) ?: ($b->id <=> $a->id));
+        $purchaseFileCounts = ListRecordFilesAction::countsFor($r->user()->company_id, 'purchase', array_map(fn ($p) => $p->id, $result));
+        foreach ($result as $p) {
+            $p->files_count = $purchaseFileCounts[$p->id] ?? 0;
+        }
 
         return response()->json(['data' => $result]);
     }
@@ -518,6 +523,10 @@ trait DailyAccounts
         $this->dates($r);
         $ids = $this->warehouses($r);
         $rows = $this->inDates(DB::table('simple_events')->where('company_id', $r->user()->company_id)->where(fn ($q) => $q->whereIn('warehouse_id', $ids)->when($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id'), fn ($q) => $q->orWhereNull('warehouse_id'))), $r)->when(! $r->user()->canDo('hr.view'), fn ($q) => $q->whereNotIn('source_type', ['work', 'employee-payment']))->orderByDesc('id')->get();
+        $eventFileCounts = ListRecordFilesAction::countsFor($r->user()->company_id, 'simple_event', $rows->pluck('id')->all());
+        foreach ($rows as $row) {
+            $row->files_count = $eventFileCounts[$row->id] ?? 0;
+        }
 
         return response()->json(['data' => $rows]);
     }
@@ -531,8 +540,10 @@ trait DailyAccounts
         $rows = [];
         foreach (['work_entries' => 'work', 'employee_payments' => 'employee-payment'] as $table => $type) {
             $entries = $this->inDates(DB::table($table)->where('employee_id', $id), $r)->orderBy('date')->get();
+            $fileType = $type === 'work' ? 'work' : 'employee_payment';
+            $counts = ListRecordFilesAction::countsFor($r->user()->company_id, $fileType, $entries->pluck('id')->all());
             foreach ($entries as $x) {
-                $rows[] = ['id' => $x->id, 'source' => $type, 'date' => $x->date, 'description' => $type === 'work' ? $x->job_type : $x->kind, 'amount' => Decimal::money($x->amount), 'cancelled' => $this->cancelled($type, $x->id)];
+                $rows[] = ['id' => $x->id, 'source' => $type, 'date' => $x->date, 'description' => $type === 'work' ? $x->job_type : $x->kind, 'amount' => Decimal::money($x->amount), 'cancelled' => $this->cancelled($type, $x->id), 'files_count' => $counts[$x->id] ?? 0];
             }
         }
         usort($rows, fn ($a, $b) => strcmp($b['date'], $a['date']));
@@ -810,6 +821,7 @@ trait DailyAccounts
                     ->where('kind', 'expense-payment')
                     ->where('source_id', $id);
                 $events = $this->inDates($q, $r, 'date')->orderByDesc('date')->orderByDesc('id')->get();
+                $counts = ListRecordFilesAction::countsFor($r->user()->company_id, 'expense_payment', $events->pluck('id')->all());
                 $rows = [];
                 foreach ($events as $ev) {
                     $payload = json_decode($ev->payload, true) ?: [];
@@ -822,6 +834,7 @@ trait DailyAccounts
                         'description' => 'Expense payment',
                         'cancelled' => $this->cancelled('expense-payment', $ev->id),
                         'can_cancel' => true,
+                        'files_count' => $counts[$ev->id] ?? 0,
                     ];
                 }
 
@@ -859,11 +872,13 @@ trait DailyAccounts
                 ->where('p.delivery_id', $id)
                 ->select('p.*', 'a.name as account');
             $rows = $this->inDates($q, $r, 'p.date')->orderByDesc('p.date')->get();
+            $counts = ListRecordFilesAction::countsFor($r->user()->company_id, 'delivery_receipt', $rows->pluck('id')->all());
             foreach ($rows as $x) {
                 $x->source = 'receipt';
                 $x->cancelled = $this->cancelled('receipt', $x->id);
                 $x->description = 'Customer payment';
                 $x->can_cancel = true;
+                $x->files_count = $counts[$x->id] ?? 0;
             }
 
             return response()->json(['data' => $rows]);
@@ -875,11 +890,13 @@ trait DailyAccounts
                 ->where('p.invoice_id', $source->supplier_invoice_id)
                 ->select('p.*', 'a.name as account');
             $rows = $this->inDates($q, $r, 'p.date')->orderByDesc('p.date')->get();
+            $counts = ListRecordFilesAction::countsFor($r->user()->company_id, 'supplier_payment', $rows->pluck('id')->all());
             foreach ($rows as $x) {
                 $x->source = 'supplier-payment';
                 $x->cancelled = $this->cancelled('supplier-payment', $x->id);
                 $x->description = 'Supplier payment';
                 $x->can_cancel = true;
+                $x->files_count = $counts[$x->id] ?? 0;
             }
 
             return response()->json(['data' => $rows]);

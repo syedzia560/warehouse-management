@@ -16,6 +16,12 @@ import {
   Info,
   X,
 } from "lucide-react";
+import {
+  AttachmentsModal,
+  DocumentUploadField,
+  FilesButton,
+  attachAfterSave,
+} from "./Attachments";
 import { api, money, today, type Row } from "./api";
 import {
   DailyAction,
@@ -209,6 +215,12 @@ export function SimpleWorkspace({
   const [expensePaymentHistory, setExpensePaymentHistory] =
     useState<Row | null>(null);
   const [employeeHistory, setEmployeeHistory] = useState<Row | null>(null);
+  const [attachment, setAttachment] = useState<{
+    relatedType: string;
+    relatedId: number;
+    title: string;
+    canWrite: boolean;
+  } | null>(null);
   const applyPreset = (next: string) => {
     setPreset(next);
     if (next === "all") {
@@ -2344,6 +2356,19 @@ export function SimpleWorkspace({
                                 Invoice PDF
                               </a>
                             )}
+                            {r.source === "simple" && can("operations.view") && (
+                              <FilesButton
+                                count={r.files_count}
+                                onClick={() =>
+                                  setAttachment({
+                                    relatedType: "delivery",
+                                    relatedId: r.id,
+                                    title: r.reference ?? `Delivery #${r.id}`,
+                                    canWrite: can("operations.manage"),
+                                  })
+                                }
+                              />
+                            )}
                             {r.source === "simple" &&
                               !r.cancelled &&
                               can("finance.reverse") &&
@@ -2436,6 +2461,19 @@ export function SimpleWorkspace({
                                 Payments
                               </Button>
                             )}
+                            {r.source === "expense" && can("finance.view") && (
+                              <FilesButton
+                                count={r.files_count}
+                                onClick={() =>
+                                  setAttachment({
+                                    relatedType: "expense",
+                                    relatedId: r.id,
+                                    title: r.reference ?? `Expense #${r.id}`,
+                                    canWrite: can("finance.post"),
+                                  })
+                                }
+                              />
+                            )}
                             {!r.cancelled &&
                               r.can_cancel &&
                               can("finance.reverse") && (
@@ -2477,6 +2515,19 @@ export function SimpleWorkspace({
                             >
                               History
                             </Button>
+                            {can("hr.view") && (
+                              <FilesButton
+                                count={r.files_count}
+                                onClick={() =>
+                                  setAttachment({
+                                    relatedType: "employee",
+                                    relatedId: r.id,
+                                    title: r.name,
+                                    canWrite: can("hr.manage") || can("hr.pay"),
+                                  })
+                                }
+                              />
+                            )}
                             {can("hr.manage") && (
                               <Button
                                 secondary
@@ -2649,15 +2700,25 @@ export function SimpleWorkspace({
           changed={() => changed("Salary correction recorded.")}
         />
       )}
+      {attachment && (
+        <AttachmentsModal
+          relatedType={attachment.relatedType}
+          relatedId={attachment.relatedId}
+          title={attachment.title}
+          canWrite={attachment.canWrite}
+          onClose={() => setAttachment(null)}
+          onChanged={() => changed("Documents updated.")}
+        />
+      )}
       {dailyAction && options && (
         <DailyAction
           action={dailyAction}
           context={context}
           options={options}
           close={() => setDailyAction(null)}
-          saved={() => {
+          saved={(warning?: string) => {
             setDailyAction(null);
-            changed("Record saved.");
+            changed(warning ?? "Record saved.");
           }}
         />
       )}
@@ -2669,9 +2730,9 @@ export function SimpleWorkspace({
             warehouse={warehouse}
             options={options}
             close={() => setDialog(null)}
-            saved={() => {
+            saved={(warning?: string) => {
               setDialog(null);
-              changed("Facility pickup recorded.");
+              changed(warning ?? "Facility pickup recorded.");
             }}
           />
         ) : dialog.kind === "delivery" ? (
@@ -2682,9 +2743,9 @@ export function SimpleWorkspace({
             options={options}
             stock={stock}
             close={() => setDialog(null)}
-            saved={() => {
+            saved={(warning?: string) => {
               setDialog(null);
-              changed("Delivery recorded.");
+              changed(warning ?? "Delivery recorded.");
             }}
           />
         ) : (
@@ -2696,9 +2757,9 @@ export function SimpleWorkspace({
             options={options}
             stock={stock}
             close={() => setDialog(null)}
-            saved={() => {
+            saved={(warning?: string) => {
               setDialog(null);
-              changed("Record saved.");
+              changed(warning ?? "Record saved.");
             }}
           />
         ))}
@@ -2723,9 +2784,11 @@ function SimpleForm({
   options: Row;
   stock: Row[];
   close: () => void;
-  saved: () => void;
+  saved: (warning?: string) => void;
 }) {
   const can = (p: string) => context.permissions.includes(p);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [partners, setPartners] = useState<Row>({
     suppliers: options.suppliers ?? [],
     customers: options.customers ?? [],
@@ -3223,7 +3286,53 @@ function SimpleForm({
       }
       if (kind === "payment")
         url = "/simple/deliveries/" + row!.id + "/payment";
-      await api(url, method, body);
+      const response = await api<Row>(url, method, body);
+      let fileWarning: string | null = null;
+      if (files.length > 0) {
+        let targetType: string | null = null;
+        let targetId: number | null = null;
+        if (kind === "stock" || kind === "supply") {
+          targetType = "purchase";
+          targetId = response?.purchase_id ?? null;
+        } else if (kind === "delivery") {
+          targetType = "delivery";
+          targetId = response?.id ?? null;
+        } else if (kind === "expense") {
+          targetType = "expense";
+          targetId = response?.id ?? null;
+        } else if (kind === "payment") {
+          targetType = "delivery_receipt";
+          targetId = response?.id ?? null;
+        } else if (kind === "employee") {
+          targetType = "employee";
+          targetId = response?.id ?? null;
+        } else if (kind === "employee-edit") {
+          targetType = "employee";
+          targetId = row?.id ?? null;
+        } else if (kind === "salary") {
+          if (response?.payment_id) {
+            targetType = "employee_payment";
+            targetId = response.payment_id;
+          } else if (response?.work_id) {
+            targetType = "work";
+            targetId = response.work_id;
+          } else if (response?.id) {
+            targetType =
+              form.kind === "salary" && Number(form.paid_amount) === 0
+                ? "work"
+                : "employee_payment";
+            targetId = response.id;
+          }
+        }
+        if (targetType && targetId) {
+          fileWarning = await attachAfterSave(
+            targetType,
+            targetId,
+            files,
+            fileNotes,
+          );
+        }
+      }
       if (
         (kind === "stock" || kind === "supply") &&
         Number(body.quantity) > 0 &&
@@ -3247,7 +3356,7 @@ function SimpleForm({
           String(Number(body.sale_amount) / Number(body.quantity)),
         );
       }
-      saved();
+      saved(fileWarning ?? undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -3441,6 +3550,13 @@ function SimpleForm({
               payments reduce the balance.
             </p>
           )}
+          <DocumentUploadField
+            files={files}
+            onChange={setFiles}
+            notes={fileNotes}
+            onNotesChange={setFileNotes}
+            disabled={busy}
+          />
           {error && (
             <p className="error" role="alert">
               {error}
@@ -3471,10 +3587,12 @@ function DailyPickupModal({
   warehouse: string;
   options: Row;
   close: () => void;
-  saved: () => void;
+  saved: (warning?: string) => void;
 }) {
   const can = (p: string) => context.permissions.includes(p);
   const priceMem = loadPriceMemory().buy;
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [suppliers, setSuppliers] = useState<Row[]>(options.suppliers ?? []);
   const [newSupplierOpen, setNewSupplierOpen] = useState(false);
   const [newSupplierName, setNewSupplierName] = useState("");
@@ -3640,7 +3758,7 @@ function DailyPickupModal({
     setBusy(true);
     setError("");
     try {
-      await api("/simple/pickups", "POST", {
+      const response = await api<Row>("/simple/pickups", "POST", {
         idempotency_key: key,
         warehouse_id: Number(warehouseId),
         date: pickupDate,
@@ -3657,12 +3775,18 @@ function DailyPickupModal({
             : null,
         items,
       });
+      const fileWarning = await attachAfterSave(
+        "purchase",
+        response?.purchase_id,
+        files,
+        fileNotes,
+      );
       for (const line of activeLines) {
         if (Number(line.unitPrice || 0) > 0) {
           savePriceMemory("buy", line.skin, line.unitPrice);
         }
       }
-      saved();
+      saved(fileWarning ?? undefined);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -3976,6 +4100,13 @@ function DailyPickupModal({
               )}
             </div>
           </div>
+          <DocumentUploadField
+            files={files}
+            onChange={setFiles}
+            notes={fileNotes}
+            onNotesChange={setFileNotes}
+            disabled={busy}
+          />
           {error && (
             <p className="error" role="alert">
               {error}
@@ -4010,10 +4141,12 @@ function DailyDeliveryModal({
   options: Row;
   stock: Row[];
   close: () => void;
-  saved: () => void;
+  saved: (warning?: string) => void;
 }) {
   const can = (p: string) => context.permissions.includes(p);
   const sellMem = loadPriceMemory().sell;
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileNotes, setFileNotes] = useState("");
   const [customers, setCustomers] = useState<Row[]>(options.customers ?? []);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [partnerName, setPartnerName] = useState("");
@@ -4187,7 +4320,7 @@ function DailyDeliveryModal({
     setBusy(true);
     setError("");
     try {
-      await api("/simple/deliveries", "POST", {
+      const response = await api<Row>("/simple/deliveries", "POST", {
         idempotency_key: key,
         warehouse_id: Number(warehouseId),
         date: deliveryDate,
@@ -4217,13 +4350,19 @@ function DailyDeliveryModal({
           ...(line.note.trim() ? { note: line.note.trim() } : {}),
         })),
       });
+      const fileWarning = await attachAfterSave(
+        "delivery",
+        response?.id,
+        files,
+        fileNotes,
+      );
       for (const line of activeLines) {
         const item = stockChoices.find((s) => s.key === line.stock_key);
         if (item && Number(line.unitPrice || 0) > 0) {
           savePriceMemory("sell", String(item.name ?? ""), line.unitPrice);
         }
       }
-      saved();
+      saved(fileWarning ?? undefined);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -4573,6 +4712,13 @@ function DailyDeliveryModal({
               )}
             </div>
           </div>
+          <DocumentUploadField
+            files={files}
+            onChange={setFiles}
+            notes={fileNotes}
+            onNotesChange={setFileNotes}
+            disabled={busy}
+          />
           {error && (
             <p className="error" role="alert">
               {error}

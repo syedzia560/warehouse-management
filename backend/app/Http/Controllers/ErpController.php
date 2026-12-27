@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Files\ListRecordFilesAction;
 use App\Models\User;
 use App\Services\Accounting;
 use App\Services\Audit;
@@ -311,6 +312,20 @@ class ErpController extends Controller
                 $j->reversed_by = $reversals->get($j->id);
 
                 return $j;
+            });
+        }
+        $fileTypeMap = [
+            'suppliers' => 'supplier',
+            'customers' => 'customer',
+            'vehicles' => 'vehicle',
+            'journal_entries' => 'journal_entry',
+        ];
+        if (isset($fileTypeMap[$resource])) {
+            $counts = ListRecordFilesAction::countsFor($company, $fileTypeMap[$resource], $page->getCollection()->pluck('id')->all());
+            $page->getCollection()->transform(function ($item) use ($counts) {
+                $item->files_count = $counts[$item->id] ?? 0;
+
+                return $item;
             });
         }
 

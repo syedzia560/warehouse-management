@@ -362,6 +362,28 @@ body:has(#root) .mini-btn.danger {
   background: var(--glass-danger-bg); border-color: var(--glass-danger-border); color: var(--glass-danger);
 }
 
+body:has(#root) .upload-dropzone {
+  background: var(--glass-input); border-color: var(--glass-edge); color: var(--glass-muted);
+}
+
+body:has(#root) .upload-dropzone.drag-active {
+  background: var(--glass-input-hover); border-color: var(--glass-accent-border);
+}
+
+body:has(#root) .upload-file-chip {
+  background: var(--glass-surface); border-color: var(--glass-edge); color: var(--glass-text);
+}
+
+body:has(#root) .attachments-upload-box {
+  border-bottom-color: var(--glass-edge);
+}
+
+body:has(#root) .danger-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 body:has(#root) input,
 body:has(#root) select,
 body:has(#root) textarea,
