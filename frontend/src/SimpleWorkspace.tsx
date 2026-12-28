@@ -44,7 +44,8 @@ export const simpleTitles: Record<string, string> = {
   "simple-deliveries": "Deliveries & sales",
   "simple-expenses": "Expenses",
   "simple-salaries": "Salaries",
-  "simple-assets": "Assets",
+  "simple-assets": "Fixed assets",
+  "simple-assets-add": "Add fixed asset",
   "simple-income-statement": "Income statement",
   "simple-balance-sheet": "Balance sheet",
   "simple-cash-flow": "Cash flow",
@@ -82,6 +83,7 @@ const EXPENSE_TYPES = [
   "Chemicals",
   "Packing & bags",
   "Supplies",
+  "Depreciation",
   "Salaries",
   "Electricity",
   "Miscellaneous",
@@ -133,6 +135,8 @@ const normalizeExpenseBucket = (category: unknown, isEmployee?: unknown) => {
     return "Packing & bags";
   if (["supply", "supplies", "other supplies"].includes(lower))
     return "Supplies";
+  if (["depreciation", "asset depreciation"].includes(lower))
+    return "Depreciation";
   if (["warehouse", "rent"].includes(lower)) return "Warehouse";
   if (["vehicle", "transport"].includes(lower)) return "Vehicle";
   if (lower === "driver") return "Driver";
@@ -262,6 +266,7 @@ export function SimpleWorkspace({
         : [
               "settings",
               "assets",
+              "assets-add",
               "income-statement",
               "balance-sheet",
               "cash-flow",
@@ -461,13 +466,15 @@ export function SimpleWorkspace({
         navigate={navigate}
       />
     );
-  if (resource === "assets")
+  if (resource === "assets" || resource === "assets-add")
     return (
       <AssetsPage
         context={context}
         warehouse={warehouse}
         revision={revision}
         changed={changed}
+        initialOpenAdd={resource === "assets-add"}
+        onClearInitialAdd={() => navigate("simple-assets")}
       />
     );
   if (
@@ -2131,6 +2138,7 @@ export function SimpleWorkspace({
                               { label: "Category" },
                               { label: "Description" },
                               { label: "Warehouse" },
+                              { label: "Paid by" },
                               { label: "Paid via" },
                               { label: "Amount AED", numeric: true },
                               { label: "Status" },
@@ -2399,6 +2407,7 @@ export function SimpleWorkspace({
                         <td>{r.category}</td>
                         <td>{r.description}</td>
                         <td>{r.warehouse ?? "Company"}</td>
+                        <td>{r.paid_by_name ?? "—"}</td>
                         <td>{r.payment_account ?? "—"}</td>
                         <td className="numeric">
                           {money(r.amount)}
@@ -2425,11 +2434,13 @@ export function SimpleWorkspace({
                               ? "Cancelled"
                               : r.source === "supply-usage"
                                 ? "From supplies"
-                                : Number(r.amount_due) > 0
-                                  ? Number(r.paid_amount ?? 0) > 0
-                                    ? "Partial"
-                                    : "Unpaid"
-                                  : "Paid"}
+                                : r.source === "asset-depreciation"
+                                  ? "Depreciation"
+                                  : Number(r.amount_due) > 0
+                                    ? Number(r.paid_amount ?? 0) > 0
+                                      ? "Partial"
+                                      : "Unpaid"
+                                    : "Paid"}
                           </span>
                         </td>
                         <td>
@@ -2443,6 +2454,15 @@ export function SimpleWorkspace({
                                   View supplies
                                 </Button>
                               )}
+                            {r.source === "asset-depreciation" &&
+                              can("operations.view") && (
+                                <Button
+                                  secondary
+                                  onClick={() => navigate("simple-assets")}
+                                >
+                                  View assets
+                                </Button>
+                              )}
                             {!r.cancelled &&
                               Number(r.amount_due) > 0 &&
                               can("finance.post") && (
@@ -2451,6 +2471,17 @@ export function SimpleWorkspace({
                                   onClick={() => openDaily("expense-payment", r)}
                                 >
                                   Pay expense
+                                </Button>
+                              )}
+                            {!r.cancelled &&
+                              r.source === "expense" &&
+                              r.can_cancel &&
+                              can("finance.post") && (
+                                <Button
+                                  secondary
+                                  onClick={() => action("expense-edit", r)}
+                                >
+                                  Edit
                                 </Button>
                               )}
                             {r.source === "expense" && can("finance.view") && (
@@ -2633,7 +2664,7 @@ export function SimpleWorkspace({
               {resource === "expenses" && filtered.length > 0 && (
                 <tfoot>
                   <tr>
-                    <td colSpan={5}>
+                    <td colSpan={6}>
                       <strong>Filtered total (active)</strong>
                     </td>
                     <td className="numeric">
@@ -2860,7 +2891,10 @@ function SimpleForm({
     phone: kind === "employee-edit" ? (row?.phone ?? "") : "",
     active: kind === "employee-edit" ? (row?.active ? "true" : "false") : "true",
     employee_id: kind === "salary" ? (row?.id ?? "") : "",
-    category: "Warehouse",
+    category:
+      kind === "expense-edit" ? (row?.category ?? "Warehouse") : "Warehouse",
+    description: kind === "expense-edit" ? (row?.description ?? "") : "",
+    paid_by_name: kind === "expense-edit" ? (row?.paid_by_name ?? "") : "",
     expense_status: "paid",
     vendor: "",
     receipt_reference: "",
@@ -3002,7 +3036,7 @@ function SimpleForm({
   );
   const selected = stockChoices.find((s) => s.key === form.stock_key);
   let fields: Field[] =
-    kind === "employee-edit"
+    kind === "employee-edit" || kind === "expense-edit"
       ? []
       : [...(context.is_super_admin ? [wh] : []), when];
   if (kind === "stock" || kind === "supply")
@@ -3131,8 +3165,26 @@ function SimpleForm({
         { value: "paid", label: "Paid now" },
         { value: "unpaid", label: "Unpaid / on credit" },
       ]),
-      ...(form.expense_status !== "unpaid" ? [funding] : []),
+      ...(form.expense_status !== "unpaid"
+        ? [funding, field("paid_by_name", "Paid by (person name)", "text", false)]
+        : []),
     );
+  if (kind === "expense-edit") {
+    const editCategories = DIRECT_EXPENSE_TYPES.includes(form.category)
+      ? DIRECT_EXPENSE_TYPES
+      : [...DIRECT_EXPENSE_TYPES, form.category].filter(Boolean);
+    fields.push(
+      field(
+        "category",
+        "Expense category",
+        "select",
+        true,
+        editCategories.map((s) => ({ value: s, label: s })),
+      ),
+      field("description", "Description"),
+      field("paid_by_name", "Paid by (person name)", "text", false),
+    );
+  }
   if (kind === "salary")
     fields.push(
       field(
@@ -3246,7 +3298,12 @@ function SimpleForm({
         if (!selected?.key.startsWith("batch:")) delete body.weight_kg;
       }
       if (kind === "expense") {
-        if (body.expense_status === "unpaid") body.funding_account_id = null;
+        if (body.expense_status === "unpaid") {
+          body.funding_account_id = null;
+          body.paid_by_name = null;
+        } else if (!body.paid_by_name) {
+          body.paid_by_name = null;
+        }
         delete body.expense_status;
       }
       if (kind === "salary") {
@@ -3284,6 +3341,15 @@ function SimpleForm({
           active: form.active !== "false",
         };
       }
+      if (kind === "expense-edit") {
+        method = "PATCH";
+        url = "/simple/expenses/" + row!.id;
+        body = {
+          category: form.category,
+          description: form.description,
+          paid_by_name: form.paid_by_name?.trim() || null,
+        };
+      }
       if (kind === "payment")
         url = "/simple/deliveries/" + row!.id + "/payment";
       const response = await api<Row>(url, method, body);
@@ -3300,6 +3366,9 @@ function SimpleForm({
         } else if (kind === "expense") {
           targetType = "expense";
           targetId = response?.id ?? null;
+        } else if (kind === "expense-edit") {
+          targetType = "expense";
+          targetId = row?.id ?? null;
         } else if (kind === "payment") {
           targetType = "delivery_receipt";
           targetId = response?.id ?? null;
@@ -3369,6 +3438,7 @@ function SimpleForm({
       supply: "Add warehouse supply",
       delivery: "Record delivery",
       expense: "Add expense",
+      "expense-edit": "Edit expense",
       salary: "Pay salary",
       employee: "Add employee",
       "employee-edit": "Edit employee",
@@ -3391,6 +3461,8 @@ function SimpleForm({
                     "Record outgoing skins for shipment/export and optional customer sale pricing.",
                   expense:
                     "Track operational spending (paid or on credit) in the selected warehouse.",
+                  "expense-edit":
+                    "Update category, description, or who paid for this expense. To change the amount or date, delete and re-enter.",
                   salary:
                     "Record monthly salary accrual, wage payment, advance, or advance deduction.",
                   employee: "Register a worker or driver in this warehouse.",

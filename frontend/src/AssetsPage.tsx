@@ -6,7 +6,8 @@ import {
   SlidersHorizontal,
   Wallet,
   Wrench,
-  CreditCard,
+  TrendingDown,
+  CalendarClock,
 } from "lucide-react";
 import { api, money, today, type Row } from "./api";
 import { Button, FieldInput, Modal } from "./ui";
@@ -59,11 +60,15 @@ export function AssetsPage({
   warehouse,
   revision,
   changed,
+  initialOpenAdd = false,
+  onClearInitialAdd,
 }: {
   context: Context;
   warehouse: string;
   revision: number;
   changed: (message: string) => void;
+  initialOpenAdd?: boolean;
+  onClearInitialAdd?: () => void;
 }) {
   const can = (permission: string) => context.permissions.includes(permission);
   const [rows, setRows] = useState<Row[]>([]);
@@ -78,9 +83,21 @@ export function AssetsPage({
   const [to, setTo] = useState("");
   const [preset, setPreset] = useState("all");
   const [modal, setModal] = useState<{
-    kind: "add" | "edit" | "pay" | "cancel";
+    kind: "add" | "edit" | "pay" | "depreciate" | "monthly-depreciation" | "cancel";
     row?: Row;
-  } | null>(null);
+  } | null>(() => (initialOpenAdd && can("finance.post") ? { kind: "add" } : null));
+  const [historyRow, setHistoryRow] = useState<Row | null>(null);
+
+  useEffect(() => {
+    if (initialOpenAdd && can("finance.post")) {
+      setModal({ kind: "add" });
+    }
+  }, [initialOpenAdd]);
+
+  const closeModal = () => {
+    setModal(null);
+    if (initialOpenAdd && onClearInitialAdd) onClearInitialAdd();
+  };
 
   const applyPreset = (next: string) => {
     setPreset(next);
@@ -158,16 +175,24 @@ export function AssetsPage({
       <div className="page-heading">
         <div>
           <span className="eyebrow">{warehouseName}</span>
-          <h1>Assets</h1>
+          <h1>Fixed assets</h1>
           <p>
-            Track company vehicles, machinery, warehouse equipment, and fixed
-            assets.
+            Track company vehicles, machinery, equipment, and record monthly
+            depreciation expenses.
           </p>
         </div>
         <div className="heading-actions">
+          {can("finance.post") && Number(summary?.depreciable_count ?? 0) > 0 && (
+            <Button
+              secondary
+              onClick={() => setModal({ kind: "monthly-depreciation" })}
+            >
+              <CalendarClock size={15} /> Post monthly depreciation
+            </Button>
+          )}
           {can("finance.post") && (
             <Button onClick={() => setModal({ kind: "add" })}>
-              <Plus size={16} /> Add asset
+              <Plus size={16} /> Add fixed asset
             </Button>
           )}
         </div>
@@ -250,7 +275,7 @@ export function AssetsPage({
             <div className="overview-kpis">
               <article className="panel kpi-card">
                 <div className="kpi-top">
-                  <span className="kpi-label">Registered assets</span>
+                  <span className="kpi-label">Fixed assets</span>
                   <span
                     className="kpi-icon kpi-icon-accent"
                     aria-hidden="true"
@@ -283,12 +308,40 @@ export function AssetsPage({
                       <span className="kpi-currency">AED</span>
                       <strong>{money(summary.total_cost)}</strong>
                     </div>
-                    <div className="kpi-foot">Original acquisition value</div>
+                    <div className="kpi-foot">
+                      {Number(summary.total_due ?? 0) > 0
+                        ? `AED ${money(summary.total_due)} balance due`
+                        : "Original acquisition value"}
+                    </div>
                   </article>
 
                   <article className="panel kpi-card">
                     <div className="kpi-top">
-                      <span className="kpi-label">Current book value</span>
+                      <span className="kpi-label">Accumulated depreciation</span>
+                      <span
+                        className="kpi-icon kpi-icon-amber"
+                        aria-hidden="true"
+                      >
+                        <TrendingDown size={15} />
+                      </span>
+                    </div>
+                    <div className="kpi-value">
+                      <span className="kpi-currency">AED</span>
+                      <strong>
+                        {money(summary.total_accumulated_depreciation)}
+                      </strong>
+                    </div>
+                    <div className="kpi-foot">
+                      {summary.depreciable_count ?? 0} depreciable{" "}
+                      {Number(summary.depreciable_count ?? 0) === 1
+                        ? "asset"
+                        : "assets"}
+                    </div>
+                  </article>
+
+                  <article className="panel kpi-card">
+                    <div className="kpi-top">
+                      <span className="kpi-label">Net book value</span>
                       <span
                         className="kpi-icon kpi-icon-profit"
                         aria-hidden="true"
@@ -300,41 +353,8 @@ export function AssetsPage({
                       <span className="kpi-currency">AED</span>
                       <strong>{money(summary.total_value)}</strong>
                     </div>
-                    <div className="kpi-foot">Updated valuation</div>
-                  </article>
-
-                  <article className="panel kpi-card">
-                    <div className="kpi-top">
-                      <span className="kpi-label">Balance still due</span>
-                      <span
-                        className={
-                          "kpi-icon " +
-                          (Number(summary.total_due ?? 0) > 0
-                            ? "kpi-icon-amber"
-                            : "kpi-icon-profit")
-                        }
-                        aria-hidden="true"
-                      >
-                        <CreditCard size={15} />
-                      </span>
-                    </div>
-                    <div className="kpi-value">
-                      <span className="kpi-currency">AED</span>
-                      <strong>{money(summary.total_due)}</strong>
-                    </div>
                     <div className="kpi-foot">
-                      <span
-                        className={
-                          "kpi-pill " +
-                          (Number(summary.total_due ?? 0) > 0
-                            ? "kpi-pill-warn"
-                            : "kpi-pill-profit")
-                        }
-                      >
-                        {Number(summary.total_due ?? 0) > 0
-                          ? `${dueCount} credit balance${dueCount === 1 ? "" : "s"}`
-                          : "All settled"}
-                      </span>
+                      Cost minus depreciation (on Balance Sheet)
                     </div>
                   </article>
                 </>
@@ -476,8 +496,8 @@ export function AssetsPage({
                     {can("finance.view") && (
                       <>
                         <th className="numeric">Cost AED</th>
-                        <th className="numeric">Value AED</th>
-                        <th>Acquired via</th>
+                        <th className="numeric">Depreciation AED</th>
+                        <th className="numeric">Net value AED</th>
                       </>
                     )}
                     <th>Status</th>
@@ -519,9 +539,16 @@ export function AssetsPage({
                             )}
                           </td>
                           <td className="numeric">
+                            {money(r.accumulated_depreciation)}
+                            {Number(r.depreciation_amount ?? 0) > 0 && (
+                              <small className="row-detail">
+                                AED {money(r.depreciation_amount)}/mo
+                              </small>
+                            )}
+                          </td>
+                          <td className="numeric">
                             <strong>{money(r.current_value)}</strong>
                           </td>
-                          <td>{r.payment_account ?? "—"}</td>
                         </>
                       )}
                       <td>
@@ -543,6 +570,28 @@ export function AssetsPage({
                       <td>
                         <div className="row-actions">
                           {!r.cancelled &&
+                            r.status !== "disposed" &&
+                            Number(r.remaining_depreciable ?? 0) > 0 &&
+                            can("finance.post") && (
+                              <Button
+                                secondary
+                                onClick={() =>
+                                  setModal({ kind: "depreciate", row: r })
+                                }
+                              >
+                                Depreciate
+                              </Button>
+                            )}
+                          {can("finance.view") &&
+                            Number(r.accumulated_depreciation ?? 0) > 0 && (
+                              <Button
+                                secondary
+                                onClick={() => setHistoryRow(r)}
+                              >
+                                Depr. log
+                              </Button>
+                            )}
+                          {!r.cancelled &&
                             Number(r.amount_due ?? 0) > 0 &&
                             can("finance.post") && (
                               <Button
@@ -561,6 +610,7 @@ export function AssetsPage({
                             </Button>
                           )}
                           {!r.cancelled &&
+                            r.can_cancel &&
                             can("finance.reverse") &&
                             !(
                               r.is_credit && Number(r.paid_amount ?? 0) > 0
@@ -612,21 +662,36 @@ export function AssetsPage({
                                 acc +
                                 (r.cancelled
                                   ? 0
+                                  : Number(r.accumulated_depreciation ?? 0)),
+                              0,
+                            ),
+                          )}
+                        </strong>
+                      </td>
+                      <td className="numeric">
+                        <strong>
+                          AED{" "}
+                          {money(
+                            filtered.reduce(
+                              (acc, r) =>
+                                acc +
+                                (r.cancelled
+                                  ? 0
                                   : Number(r.current_value ?? 0)),
                               0,
                             ),
                           )}
                         </strong>
                       </td>
-                      <td colSpan={3} />
+                      <td colSpan={2} />
                     </tr>
                   </tfoot>
                 )}
               </table>
               {!filtered.length && (
                 <p className="simple-loading">
-                  No company assets recorded yet. Click “Add asset” to register
-                  vehicles, machinery, or equipment.
+                  No fixed assets recorded yet. Click “Add fixed asset” to
+                  register vehicles, machinery, or equipment.
                 </p>
               )}
             </div>
@@ -641,9 +706,20 @@ export function AssetsPage({
           context={context}
           warehouse={warehouse}
           options={options}
-          close={() => setModal(null)}
+          close={closeModal}
           saved={(msg) => {
-            setModal(null);
+            closeModal();
+            changed(msg);
+          }}
+        />
+      )}
+
+      {historyRow && (
+        <DepreciationHistoryModal
+          row={historyRow}
+          canReverse={can("finance.reverse")}
+          close={() => setHistoryRow(null)}
+          changed={(msg) => {
             changed(msg);
           }}
         />
@@ -661,7 +737,13 @@ function AssetModal({
   close,
   saved,
 }: {
-  kind: "add" | "edit" | "pay" | "cancel";
+  kind:
+    | "add"
+    | "edit"
+    | "pay"
+    | "depreciate"
+    | "monthly-depreciation"
+    | "cancel";
   row?: Row;
   context: Context;
   warehouse: string;
@@ -685,6 +767,11 @@ function AssetModal({
         warehouse_id: row.warehouse_id ? String(row.warehouse_id) : "",
         quantity: String(row.quantity ?? 1),
         current_value: String(row.current_value ?? "0.00"),
+        salvage_value: String(row.salvage_value ?? "0.00"),
+        useful_life_months: row.useful_life_months
+          ? String(row.useful_life_months)
+          : "",
+        depreciation_amount: String(row.depreciation_amount ?? "0.00"),
         status: row.status ?? "active",
         vendor: row.vendor ?? "",
         serial_number: row.serial_number ?? "",
@@ -699,6 +786,24 @@ function AssetModal({
         funding_account_id: "",
       };
     }
+    if (kind === "depreciate" && row) {
+      const rate = Number(row.depreciation_amount ?? 0);
+      const rem = Number(row.remaining_depreciable ?? 0);
+      const suggested = rate > 0 ? Math.min(rate, rem) : rem;
+      return {
+        date: today(),
+        period_month: today().slice(0, 7),
+        amount: suggested > 0 ? suggested.toFixed(2) : "",
+        notes: "",
+      };
+    }
+    if (kind === "monthly-depreciation") {
+      return {
+        date: today(),
+        period_month: today().slice(0, 7),
+        notes: "",
+      };
+    }
     if (kind === "cancel") {
       return { date: today(), reason: "" };
     }
@@ -709,7 +814,10 @@ function AssetModal({
       warehouse_id: defaultWarehouse,
       quantity: "1",
       purchase_cost: "",
-      current_value: "",
+      salvage_value: "0.00",
+      useful_life_months: "",
+      depreciation_amount: "",
+      record_initial_depreciation: "no",
       acquisition_mode: "paid",
       funding_account_id: "",
       vendor: "",
@@ -736,7 +844,23 @@ function AssetModal({
   }, [options, kind]);
 
   const set = (key: string, val: string) =>
-    setValues((v) => ({ ...v, [key]: val }));
+    setValues((v) => {
+      const next = { ...v, [key]: val };
+      if (
+        (kind === "add" || kind === "edit") &&
+        ["purchase_cost", "salvage_value", "useful_life_months"].includes(key)
+      ) {
+        const cost = Number(
+          kind === "edit" ? (row?.purchase_cost ?? 0) : (next.purchase_cost || 0),
+        );
+        const salvage = Number(next.salvage_value || 0);
+        const months = Number(next.useful_life_months || 0);
+        if (cost > 0 && months > 0 && cost >= salvage) {
+          next.depreciation_amount = ((cost - salvage) / months).toFixed(2);
+        }
+      }
+      return next;
+    });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -752,7 +876,13 @@ function AssetModal({
           warehouse_id: values.warehouse_id ? Number(values.warehouse_id) : null,
           quantity: Number(values.quantity || 1),
           purchase_cost: values.purchase_cost,
-          current_value: values.current_value || values.purchase_cost,
+          salvage_value: values.salvage_value || "0.00",
+          useful_life_months: values.useful_life_months
+            ? Number(values.useful_life_months)
+            : null,
+          depreciation_amount: values.depreciation_amount || "0.00",
+          record_initial_depreciation:
+            values.record_initial_depreciation === "yes",
           acquisition_mode: values.acquisition_mode,
           funding_account_id:
             values.acquisition_mode === "paid" && values.funding_account_id
@@ -763,7 +893,12 @@ function AssetModal({
           location: values.location || null,
           notes: values.notes || null,
         });
-        saved("Company asset added.");
+        saved(
+          values.record_initial_depreciation === "yes" &&
+            Number(values.depreciation_amount || 0) > 0
+            ? "Fixed asset added and initial depreciation recorded as expense."
+            : "Fixed asset added.",
+        );
       } else if (kind === "edit" && row) {
         await api("/simple/assets/" + row.id, "PATCH", {
           name: values.name,
@@ -771,13 +906,42 @@ function AssetModal({
           warehouse_id: values.warehouse_id ? Number(values.warehouse_id) : null,
           quantity: Number(values.quantity || 1),
           current_value: values.current_value,
+          salvage_value: values.salvage_value || "0.00",
+          useful_life_months: values.useful_life_months
+            ? Number(values.useful_life_months)
+            : null,
+          depreciation_amount: values.depreciation_amount || "0.00",
           status: values.status,
           vendor: values.vendor || null,
           serial_number: values.serial_number || null,
           location: values.location || null,
           notes: values.notes || null,
         });
-        saved("Asset updated.");
+        saved("Fixed asset updated.");
+      } else if (kind === "depreciate" && row) {
+        await api("/simple/assets/" + row.id + "/depreciate", "POST", {
+          idempotency_key: idempotencyKey,
+          date: values.date,
+          period_month: values.period_month || null,
+          amount: values.amount,
+          notes: values.notes || null,
+        });
+        saved("Depreciation recorded as expense.");
+      } else if (kind === "monthly-depreciation") {
+        const res = await api<Row>(
+          "/simple/assets/depreciate-monthly",
+          "POST",
+          {
+            idempotency_key: idempotencyKey,
+            date: values.date,
+            period_month: values.period_month,
+            warehouse_id: warehouse ? Number(warehouse) : null,
+            notes: values.notes || null,
+          },
+        );
+        saved(
+          `Posted depreciation for ${res.posted_count} asset${res.posted_count === 1 ? "" : "s"} (AED ${money(res.total_amount)}).`,
+        );
       } else if (kind === "pay" && row) {
         await api("/simple/assets/" + row.id + "/payment", "POST", {
           idempotency_key: idempotencyKey,
@@ -803,12 +967,16 @@ function AssetModal({
 
   const title =
     kind === "add"
-      ? "Add company asset"
+      ? "Add fixed asset"
       : kind === "edit"
-        ? `Edit asset · ${row?.reference}`
-        : kind === "pay"
-          ? `Pay asset balance · ${row?.name}`
-          : `Delete / reverse asset · ${row?.reference}`;
+        ? `Edit fixed asset · ${row?.reference}`
+        : kind === "depreciate"
+          ? `Record depreciation · ${row?.name}`
+          : kind === "monthly-depreciation"
+            ? "Post monthly depreciation"
+            : kind === "pay"
+              ? `Pay asset balance · ${row?.name}`
+              : `Delete / reverse asset · ${row?.reference}`;
 
   const warehouseOptions = [
     ...(context.is_super_admin ? [{ value: "", label: "Company-wide" }] : []),
@@ -826,8 +994,17 @@ function AssetModal({
         <div className="modal-body">
           {kind === "add" && (
             <p className="correction-note">
-              Assets post to your Equipment / Fixed Assets balance sheet account
-              (1500) rather than monthly operating expenses.
+              Fixed assets post to Equipment (1500) on the Balance Sheet. Set a
+              monthly depreciation amount (or useful life) so depreciation is
+              recorded as an operating expense (6060).
+            </p>
+          )}
+          {(kind === "depreciate" || kind === "monthly-depreciation") && (
+            <p className="correction-note">
+              Posts <strong>DR 6060 Depreciation expense</strong> /{" "}
+              <strong>CR 1510 Accumulated depreciation</strong>. Appears
+              automatically in Expenses, Income Statement, and Balance Sheet
+              with zero Cash/Bank outflow.
             </p>
           )}
           {kind === "cancel" && (
@@ -941,13 +1118,50 @@ function AssetModal({
                 )}
                 <FieldInput
                   field={{
-                    key: "current_value",
-                    label: "Current value (AED)",
-                    hint: "Leave blank to match purchase cost",
+                    key: "useful_life_months",
+                    label: "Useful life (months)",
+                    type: "number",
+                    hint: "Optional — e.g., 60 for 5 years (auto-calculates monthly depreciation)",
                   }}
-                  value={values.current_value}
-                  onChange={(v) => set("current_value", v)}
+                  value={values.useful_life_months}
+                  onChange={(v) => set("useful_life_months", v)}
                 />
+                <FieldInput
+                  field={{
+                    key: "salvage_value",
+                    label: "Salvage / residual value (AED)",
+                    hint: "Value remaining at end of life (default 0.00)",
+                  }}
+                  value={values.salvage_value}
+                  onChange={(v) => set("salvage_value", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "depreciation_amount",
+                    label: "Monthly depreciation amount (AED)",
+                    hint: "Amount recorded as Depreciation expense each month",
+                  }}
+                  value={values.depreciation_amount}
+                  onChange={(v) => set("depreciation_amount", v)}
+                />
+                {Number(values.depreciation_amount || 0) > 0 && (
+                  <FieldInput
+                    field={{
+                      key: "record_initial_depreciation",
+                      label: "Post first depreciation expense now?",
+                      type: "select",
+                      options: [
+                        { value: "no", label: "No — post monthly later" },
+                        {
+                          value: "yes",
+                          label: `Yes — record AED ${money(values.depreciation_amount)} expense now`,
+                        },
+                      ],
+                    }}
+                    value={values.record_initial_depreciation}
+                    onChange={(v) => set("record_initial_depreciation", v)}
+                  />
+                )}
                 <FieldInput
                   field={{
                     key: "serial_number",
@@ -962,10 +1176,7 @@ function AssetModal({
                   onChange={(v) => set("vendor", v)}
                 />
                 <FieldInput
-                  field={{
-                    key: "location",
-                    label: "Location / Bay",
-                  }}
+                  field={{ key: "location", label: "Location / Bay" }}
                   value={values.location}
                   onChange={(v) => set("location", v)}
                 />
@@ -1037,11 +1248,36 @@ function AssetModal({
                 <FieldInput
                   field={{
                     key: "current_value",
-                    label: "Current value (AED)",
+                    label: "Net book value (AED)",
                     required: true,
                   }}
                   value={values.current_value}
                   onChange={(v) => set("current_value", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "useful_life_months",
+                    label: "Useful life (months)",
+                    type: "number",
+                  }}
+                  value={values.useful_life_months}
+                  onChange={(v) => set("useful_life_months", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "salvage_value",
+                    label: "Salvage value (AED)",
+                  }}
+                  value={values.salvage_value}
+                  onChange={(v) => set("salvage_value", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "depreciation_amount",
+                    label: "Monthly depreciation amount (AED)",
+                  }}
+                  value={values.depreciation_amount}
+                  onChange={(v) => set("depreciation_amount", v)}
                 />
                 <FieldInput
                   field={{
@@ -1063,6 +1299,75 @@ function AssetModal({
                 />
                 <FieldInput
                   field={{ key: "notes", label: "Notes" }}
+                  value={values.notes}
+                  onChange={(v) => set("notes", v)}
+                />
+              </>
+            )}
+
+            {kind === "depreciate" && (
+              <>
+                <FieldInput
+                  field={{
+                    key: "date",
+                    label: "Depreciation date",
+                    type: "date",
+                    required: true,
+                  }}
+                  value={values.date}
+                  onChange={(v) => set("date", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "period_month",
+                    label: "Month (YYYY-MM)",
+                    hint: "Prevents duplicate monthly posting for the same month",
+                  }}
+                  value={values.period_month}
+                  onChange={(v) => set("period_month", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "amount",
+                    label: "Depreciation amount (AED)",
+                    required: true,
+                    hint: `Remaining depreciable: AED ${money(row?.remaining_depreciable)}`,
+                  }}
+                  value={values.amount}
+                  onChange={(v) => set("amount", v)}
+                />
+                <FieldInput
+                  field={{ key: "notes", label: "Notes" }}
+                  value={values.notes}
+                  onChange={(v) => set("notes", v)}
+                />
+              </>
+            )}
+
+            {kind === "monthly-depreciation" && (
+              <>
+                <FieldInput
+                  field={{
+                    key: "period_month",
+                    label: "Depreciation month (YYYY-MM)",
+                    required: true,
+                    hint: "Posts monthly depreciation for all eligible active assets not yet posted for this month",
+                  }}
+                  value={values.period_month}
+                  onChange={(v) => set("period_month", v)}
+                />
+                <FieldInput
+                  field={{
+                    key: "date",
+                    label: "Posting date",
+                    type: "date",
+                    required: true,
+                  }}
+                  value={values.date}
+                  onChange={(v) => set("date", v)}
+                />
+                <FieldInput
+                  field={{ key: "notes", label: "Notes (optional)" }}
                   value={values.notes}
                   onChange={(v) => set("notes", v)}
                 />
@@ -1154,14 +1459,184 @@ function AssetModal({
               {busy
                 ? "Saving…"
                 : kind === "add"
-                  ? "Save asset"
+                  ? "Save fixed asset"
                   : kind === "edit"
                     ? "Update asset"
-                    : "Record payment"}
+                    : kind === "depreciate"
+                      ? "Record depreciation"
+                      : kind === "monthly-depreciation"
+                        ? "Post monthly depreciation"
+                        : "Record payment"}
             </Button>
           )}
         </footer>
       </form>
+    </Modal>
+  );
+}
+
+function DepreciationHistoryModal({
+  row,
+  canReverse,
+  close,
+  changed,
+}: {
+  row: Row;
+  canReverse: boolean;
+  close: () => void;
+  changed: (msg: string) => void;
+}) {
+  const [entries, setEntries] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revTarget, setRevTarget] = useState<Row | null>(null);
+  const [revDate, setRevDate] = useState(today());
+  const [revReason, setRevReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () => {
+    setLoading(true);
+    setError("");
+    api("/simple/assets/" + row.id + "/depreciation")
+      .then((res) => setEntries(res.data ?? []))
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
+  }, [row.id]);
+
+  const submitReversal = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!revTarget) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(
+        `/simple/assets/${row.id}/depreciation/${revTarget.id}/cancel`,
+        "POST",
+        {
+          idempotency_key: makeUuid(),
+          date: revDate,
+          reason: revReason,
+        },
+      );
+      setRevTarget(null);
+      setRevReason("");
+      load();
+      changed("Depreciation entry reversed.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={`${row.name} · Depreciation history`} wide onClose={close}>
+      <div className="modal-body">
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {revTarget ? (
+          <form onSubmit={submitReversal}>
+            <p className="correction-note">
+              Reversing AED {money(revTarget.amount)} depreciation posted on{" "}
+              {revTarget.date} restores the asset’s Net Book Value and posts a
+              reversing journal entry.
+            </p>
+            <div className="form-grid">
+              <FieldInput
+                field={{
+                  key: "date",
+                  label: "Reversal date",
+                  type: "date",
+                  required: true,
+                }}
+                value={revDate}
+                onChange={setRevDate}
+              />
+              <FieldInput
+                field={{
+                  key: "reason",
+                  label: "Reason",
+                  required: true,
+                  hint: "At least 5 characters",
+                }}
+                value={revReason}
+                onChange={setRevReason}
+              />
+            </div>
+            <div className="row-actions" style={{ marginTop: 14 }}>
+              <Button secondary onClick={() => setRevTarget(null)}>
+                Back
+              </Button>
+              <button
+                className="button destructive"
+                type="submit"
+                disabled={busy}
+              >
+                {busy ? "Reversing…" : "Confirm reversal"}
+              </button>
+            </div>
+          </form>
+        ) : loading ? (
+          <p className="simple-loading">Loading…</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Period</th>
+                  <th>Notes</th>
+                  <th className="numeric">Amount AED</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>{entry.date}</td>
+                    <td>{entry.period_month ?? "—"}</td>
+                    <td>{entry.notes ?? "—"}</td>
+                    <td className="numeric">{money(entry.amount)}</td>
+                    <td>{entry.cancelled ? "Reversed" : "Posted"}</td>
+                    <td>
+                      {canReverse && !entry.cancelled && (
+                        <Button
+                          secondary
+                          onClick={() => {
+                            setRevTarget(entry);
+                            setRevDate(today());
+                            setRevReason("");
+                          }}
+                        >
+                          <span className="danger-text">Reverse</span>
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!entries.length && (
+              <p className="simple-loading">
+                No depreciation entries posted yet for this asset.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <footer>
+        <Button secondary onClick={close}>
+          Close
+        </Button>
+      </footer>
     </Modal>
   );
 }

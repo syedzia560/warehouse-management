@@ -572,4 +572,248 @@ class DailyAccountsTest extends TestCase
             $this->get('/api/simple/statements/'.$stmt.'/export/xlsx')->assertOk();
         }
     }
+
+    public function test_expense_paid_by_person_is_stored_on_direct_and_credit_settlement(): void
+    {
+        $directId = $this->postJson('/api/simple/expenses', $this->payload([
+            'date' => '2026-12-10',
+            'category' => 'Fuel / Petrol',
+            'description' => 'Truck diesel fill',
+            'paid_by_name' => 'Ahmed Ali',
+            'amount' => '180.00',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated()->json('id');
+
+        $creditId = $this->postJson('/api/simple/expenses', $this->payload([
+            'date' => '2026-12-11',
+            'category' => 'Maintenance',
+            'description' => 'Brake pads replacement',
+            'amount' => '320.00',
+            'funding_account_id' => null,
+        ]))->assertCreated()->json('id');
+
+        $this->postJson('/api/simple/expenses/'.$creditId.'/payment', $this->payload([
+            'date' => '2026-12-12',
+            'amount' => '320.00',
+            'funding_account_id' => $this->bank,
+            'paid_by_name' => 'Bilal Khan',
+        ]))->assertCreated();
+
+        $list = collect($this->getJson('/api/simple/expenses')->assertOk()->json('data'));
+        $directRow = $list->firstWhere('id', $directId);
+        $creditRow = $list->firstWhere('id', $creditId);
+
+        $this->assertSame('Ahmed Ali', $directRow['paid_by_name']);
+        $this->assertSame('Bilal Khan', $creditRow['paid_by_name']);
+
+        $this->getJson('/api/simple/payments/expense/'.$directId)
+            ->assertOk()
+            ->assertJsonPath('data.0.paid_by_name', 'Ahmed Ali');
+        $this->getJson('/api/simple/payments/expense/'.$creditId)
+            ->assertOk()
+            ->assertJsonPath('data.0.paid_by_name', 'Bilal Khan');
+
+        // Edit existing paid expense to update paid_by_name, category, and description.
+        $this->patchJson('/api/simple/expenses/'.$directId, [
+            'category' => 'Vehicle',
+            'description' => 'Truck diesel fill (updated)',
+            'paid_by_name' => 'Mustafa Hafeez',
+        ])->assertOk();
+
+        // Edit existing credit expense to override paid_by_name cleanly.
+        $this->patchJson('/api/simple/expenses/'.$creditId, [
+            'category' => 'Maintenance',
+            'description' => 'Brake pads replacement',
+            'paid_by_name' => 'Zia',
+        ])->assertOk();
+
+        $updated = collect($this->getJson('/api/simple/expenses')->assertOk()->json('data'));
+        $this->assertSame('Mustafa Hafeez', $updated->firstWhere('id', $directId)['paid_by_name']);
+        $this->assertSame('Vehicle', $updated->firstWhere('id', $directId)['category']);
+        $this->assertSame('Truck diesel fill (updated)', $updated->firstWhere('id', $directId)['description']);
+        $this->assertSame('Zia', $updated->firstWhere('id', $creditId)['paid_by_name']);
+
+        // Cancelled expenses cannot be edited.
+        $this->postJson('/api/simple/corrections/expense/'.$directId, $this->payload([
+            'date' => '2026-12-13',
+            'reason' => 'Duplicate fuel entry',
+        ]))->assertCreated();
+        $this->patchJson('/api/simple/expenses/'.$directId, [
+            'category' => 'Vehicle',
+            'description' => 'Should fail',
+            'paid_by_name' => 'Anyone',
+        ])->assertUnprocessable();
+
+        $this->get('/api/simple/export/expenses/pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/api/simple/export/expenses/xlsx')->assertOk();
+    }
+
+    public function test_fixed_asset_depreciation_posts_as_expense_reconciles_statements_and_reverses_cleanly(): void
+    {
+        // Seed bank capital so we can buy an asset paid via bank.
+        $this->postJson('/api/capital', [
+            'idempotency_key' => (string) Str::uuid(),
+            'date' => '2026-10-01',
+            'kind' => 'contribution',
+            'amount' => '100000.00',
+            'funding_account_id' => $this->bank,
+            'description' => 'Initial capital',
+        ])->assertCreated();
+
+        // 1. Create fixed asset with useful life -> auto-calculates monthly depreciation: (60,000 - 0) / 60 = 1,000.00
+        $truckRes = $this->postJson('/api/simple/assets', $this->payload([
+            'date' => '2026-10-05',
+            'name' => 'Isuzu Delivery Truck',
+            'category' => 'Vehicles',
+            'quantity' => 1,
+            'purchase_cost' => '60000.00',
+            'salvage_value' => '0.00',
+            'useful_life_months' => 60,
+            'acquisition_mode' => 'paid',
+            'funding_account_id' => $this->bank,
+        ]))->assertCreated()->json();
+        $truckId = $truckRes['id'];
+
+        // 2. Create second fixed asset with explicit monthly depreciation + immediate initial depreciation (2026-10).
+        $chillerRes = $this->postJson('/api/simple/assets', $this->payload([
+            'date' => '2026-10-10',
+            'name' => 'Cold Room Chiller',
+            'category' => 'Cold Storage & Processing',
+            'quantity' => 1,
+            'purchase_cost' => '12000.00',
+            'salvage_value' => '2000.00',
+            'depreciation_amount' => '500.00',
+            'record_initial_depreciation' => true,
+            'acquisition_mode' => 'existing',
+        ]))->assertCreated()->json();
+        $chillerId = $chillerRes['id'];
+        $this->assertNotNull($chillerRes['initial_depreciation_event_id']);
+
+        $assetsAfterCreate = collect($this->getJson('/api/simple/assets')->assertOk()->json('data'));
+        $truckRow = $assetsAfterCreate->firstWhere('id', $truckId);
+        $chillerRow = $assetsAfterCreate->firstWhere('id', $chillerId);
+        $this->assertSame('1000.00', $truckRow['depreciation_amount']);
+        $this->assertSame('0.00', $truckRow['accumulated_depreciation']);
+        $this->assertSame('60000.00', $truckRow['current_value']);
+        $this->assertSame('500.00', $chillerRow['accumulated_depreciation']);
+        $this->assertSame('11500.00', $chillerRow['current_value']);
+        $this->assertFalse($chillerRow['can_cancel']);
+
+        // 3. Per-asset depreciation on Truck for 2026-10 -> 1,000.00
+        $octDeprId = $this->postJson('/api/simple/assets/'.$truckId.'/depreciate', $this->payload([
+            'date' => '2026-10-31',
+            'amount' => '1000.00',
+            'period_month' => '2026-10',
+            'notes' => 'October depreciation',
+        ]))->assertCreated()->json('id');
+
+        // Duplicate period_month on same asset is rejected.
+        $this->postJson('/api/simple/assets/'.$truckId.'/depreciate', $this->payload([
+            'date' => '2026-10-31',
+            'amount' => '1000.00',
+            'period_month' => '2026-10',
+        ]))->assertUnprocessable();
+
+        // Over-depreciating beyond remaining depreciable value is rejected.
+        $this->postJson('/api/simple/assets/'.$truckId.'/depreciate', $this->payload([
+            'date' => '2026-11-30',
+            'amount' => '59500.00',
+            'period_month' => '2026-11',
+        ]))->assertUnprocessable();
+
+        // 4. Bulk monthly depreciation run for 2026-11 posts both Truck (1,000) and Chiller (500) = 1,500.00
+        $this->postJson('/api/simple/assets/depreciate-monthly', $this->payload([
+            'date' => '2026-11-30',
+            'period_month' => '2026-11',
+        ]))
+            ->assertCreated()
+            ->assertJsonPath('posted_count', 2)
+            ->assertJsonPath('total_amount', '1500.00');
+
+        // Re-running the same month rejects because no eligible assets remain for 2026-11.
+        $this->postJson('/api/simple/assets/depreciate-monthly', $this->payload([
+            'date' => '2026-11-30',
+            'period_month' => '2026-11',
+        ]))->assertUnprocessable();
+
+        // Total depreciation posted so far: Truck (1,000 + 1,000 = 2,000) + Chiller (500 + 500 = 1,000) = 3,000.00
+        $this->getJson('/api/simple/assets')
+            ->assertOk()
+            ->assertJsonPath('summary.total_cost', '72000.00')
+            ->assertJsonPath('summary.total_accumulated_depreciation', '3000.00')
+            ->assertJsonPath('summary.total_value', '69000.00');
+
+        // 5. Expenses list automatically includes asset depreciation rows under 'Depreciation' (non-cash).
+        $expensesRes = $this->getJson('/api/simple/expenses?from=2026-10-01&to=2026-11-30')->assertOk()->json();
+        $deprExpenses = collect($expensesRes['data'])->where('source', 'asset-depreciation');
+        $this->assertCount(4, $deprExpenses);
+        $this->assertSame('3000.00', number_format($deprExpenses->where('cancelled', false)->sum(fn ($r) => (float) $r['amount']), 2, '.', ''));
+        $this->assertSame('Depreciation', $deprExpenses->first()['category']);
+        $this->assertSame('Fixed asset depreciation (Non-cash)', $deprExpenses->first()['payment_account']);
+
+        // 6. Overview summary, Income Statement, Balance Sheet, and Cash Flow all reconcile.
+        $this->getJson('/api/simple/summary?from=2026-10-01&to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('finance.expenses', '3000.00')
+            ->assertJsonPath('expense_total', '3000.00');
+
+        $this->getJson('/api/simple/statements/income-statement?from=2026-10-01&to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('total_expenses', '3000.00')
+            ->assertJsonPath('net_income', '-3000.00');
+
+        // Balance sheet Fixed Assets = 72,000 Equipment - 3,000 Accumulated depreciation = 69,000 Net Book Value
+        $this->getJson('/api/simple/statements/balance-sheet?as_of=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('assets.total_fixed', '69000.00')
+            ->assertJsonPath('balanced', true)
+            ->assertJsonPath('difference', '0.00');
+
+        // Cash flow: depreciation has 0.00 cash impact (only +100,000 capital and -60,000 truck purchase = +40,000)
+        $this->getJson('/api/simple/statements/cash-flow?from=2026-10-01&to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('operating.total', '0.00')
+            ->assertJsonPath('investing.total', '-60000.00')
+            ->assertJsonPath('financing.total', '100000.00')
+            ->assertJsonPath('net_change', '40000.00')
+            ->assertJsonPath('reconciled', true)
+            ->assertJsonPath('difference', '0.00');
+
+        // 7. Asset with posted depreciation cannot be cancelled until depreciation is reversed.
+        $this->postJson('/api/simple/assets/'.$truckId.'/cancel', $this->payload([
+            'date' => '2026-11-30',
+            'reason' => 'Trying to cancel before reversing depreciation',
+        ]))->assertUnprocessable();
+
+        // 8. Depreciation history & reversal restores accumulated depreciation, net book value, and expenses.
+        $this->getJson('/api/simple/assets/'.$truckId.'/depreciation')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->postJson('/api/simple/assets/'.$truckId.'/depreciation/'.$octDeprId.'/cancel', $this->payload([
+            'date' => '2026-11-30',
+            'reason' => 'Posted October depreciation in error',
+        ]))->assertCreated();
+
+        $this->getJson('/api/simple/assets')
+            ->assertOk()
+            ->assertJsonPath('summary.total_accumulated_depreciation', '2000.00')
+            ->assertJsonPath('summary.total_value', '70000.00');
+
+        $afterRevExp = collect($this->getJson('/api/simple/expenses?from=2026-10-01&to=2026-11-30')->assertOk()->json('data'))
+            ->where('source', 'asset-depreciation')
+            ->where('cancelled', false);
+        $this->assertCount(3, $afterRevExp);
+        $this->assertSame('2000.00', number_format($afterRevExp->sum(fn ($r) => (float) $r['amount']), 2, '.', ''));
+
+        $this->getJson('/api/simple/statements/balance-sheet?as_of=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('assets.total_fixed', '70000.00')
+            ->assertJsonPath('balanced', true)
+            ->assertJsonPath('difference', '0.00');
+
+        $this->get('/api/simple/export/assets/pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/api/simple/export/assets/xlsx')->assertOk();
+        $this->getJson('/api/ops/report')->assertJsonPath('totals.reconciliation_difference', '0.00');
+    }
 }

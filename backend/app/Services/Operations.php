@@ -78,6 +78,8 @@ class Operations
         }
         [$code,$name,$type] = match ($key) {
             'equipment' => ['1500', 'Equipment', 'asset'],
+            'accumulated_depreciation' => ['1510', 'Accumulated depreciation', 'asset'],
+            'depreciation_expense' => ['6060', 'Depreciation expense', 'expense'],
             'payroll_deductions' => ['2310', 'Payroll deductions payable', 'liability'],
             'warehouse_clearing' => ['1260', 'Inter-warehouse clearing', 'asset'],
             'collection_clearing' => ['1240', 'Collection costs awaiting receiving', 'asset'],'transit' => ['1250', 'Dispatched inventory in transit', 'asset'],'salaries_payable' => ['2300', 'Salaries payable', 'liability'],'employee_advances' => ['1120', 'Employee advances', 'asset'],'customer_advances' => ['2400', 'Customer advances', 'liability'],'export_expense' => ['6040', 'Shipment expenses', 'expense'],'fx_gain' => ['4100', 'Foreign exchange gains', 'revenue'],'fx_loss' => ['6050', 'Foreign exchange losses', 'expense'],default => throw new \LogicException('Missing system account '.$key)
@@ -409,7 +411,7 @@ class Operations
         }
         $credit = $employee ? $this->account('salaries_payable') : $this->funding($d['funding_account_id'] ?? null);
         $j = $this->journal($suffix ?? ($employee ? 'wage_accrual' : 'cost'), $d['date'], $d['description'], $w, $this->pair($debit, $credit, $d['amount']));
-        $id = $this->insert('operation_costs', ['bill_id' => $d['bill_id'] ?? null, 'warehouse_id' => $w, 'reference' => Numbering::next($this->company, 'EX'), 'date' => $d['date'], 'description' => $d['description'], 'category' => $d['category'], 'amount' => $d['amount'], 'trip_id' => $d['trip_id'] ?? null, 'processing_id' => $d['processing_id'] ?? null, 'container_id' => $d['container_id'] ?? null, 'employee_id' => $employee, 'journal_entry_id' => $j]);
+        $id = $this->insert('operation_costs', ['bill_id' => $d['bill_id'] ?? null, 'warehouse_id' => $w, 'reference' => Numbering::next($this->company, 'EX'), 'date' => $d['date'], 'description' => $d['description'], 'paid_by_name' => $d['paid_by_name'] ?? null, 'category' => $d['category'], 'amount' => $d['amount'], 'trip_id' => $d['trip_id'] ?? null, 'processing_id' => $d['processing_id'] ?? null, 'container_id' => $d['container_id'] ?? null, 'employee_id' => $employee, 'journal_entry_id' => $j]);
         Audit::record('cost_recorded', 'operation_costs', $id);
 
         return ['id' => $id];

@@ -191,7 +191,7 @@ trait DailyAccounts
     public function settleExpense(Request $r, int $id)
     {
         $ops = $this->ops($r, 'finance.post');
-        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'amount' => $this->money(true), 'funding_account_id' => 'required|integer']);
+        $d = $r->validate(['idempotency_key' => 'required|uuid', 'date' => 'required|date_format:Y-m-d', 'amount' => $this->money(true), 'funding_account_id' => 'required|integer', 'paid_by_name' => 'nullable|string|max:120']);
 
         return response()->json($ops->execute('simple:expense-payment:'.$id, $d, function () use ($ops, $r, $id, $d) {
             $e = $ops->row('operation_costs', $id);
@@ -229,6 +229,9 @@ trait DailyAccounts
             $fundingId = $ops->funding((int) $d['funding_account_id']);
             $accountName = DB::table('accounts')->where('id', $fundingId)->value('name');
             $j = $ops->journal('expense_payment', $d['date'], 'Payment for '.$e->reference, $e->warehouse_id, $ops->pair($payableId, $fundingId, $d['amount']));
+            $paidByName = isset($d['paid_by_name']) && trim((string) $d['paid_by_name']) !== ''
+                ? trim((string) $d['paid_by_name'])
+                : null;
             $eventId = $ops->insert('simple_events', [
                 'kind' => 'expense-payment',
                 'source_type' => 'expense',
@@ -236,7 +239,7 @@ trait DailyAccounts
                 'warehouse_id' => $e->warehouse_id,
                 'date' => $d['date'],
                 'reason' => 'Expense payment for '.$e->reference,
-                'payload' => json_encode(['amount' => Decimal::money((string) $d['amount']), 'funding_account_id' => $fundingId, 'account' => $accountName]),
+                'payload' => json_encode(['amount' => Decimal::money((string) $d['amount']), 'funding_account_id' => $fundingId, 'account' => $accountName, 'paid_by_name' => $paidByName]),
                 'journal_entry_id' => $j,
                 'created_by' => $r->user()->id,
             ]);
@@ -663,7 +666,7 @@ trait DailyAccounts
             $payload = (new \App\Http\Controllers\AssetController)->index($r)->getData(true);
             $finance = $r->user()->canDo('finance.view');
             $title = 'Company assets register';
-            $rows[] = ['Date', 'Reference', 'Asset', 'Category', 'Warehouse', 'Qty', 'Serial / Plate', 'Location', 'Vendor', 'Status', ...($finance ? ['Purchase cost AED', 'Current value AED', 'Paid AED', 'Due AED', 'Paid via'] : [])];
+            $rows[] = ['Date', 'Reference', 'Asset', 'Category', 'Warehouse', 'Qty', 'Serial / Plate', 'Location', 'Vendor', 'Status', ...($finance ? ['Purchase cost AED', 'Monthly depr. AED', 'Accum. depr. AED', 'Net book value AED', 'Paid AED', 'Due AED', 'Paid via'] : [])];
             foreach ($payload['data'] as $x) {
                 $rows[] = [
                     $x['purchase_date'],
@@ -676,7 +679,7 @@ trait DailyAccounts
                     $x['location'] ?? '',
                     $x['vendor'] ?? '',
                     $x['cancelled'] ? 'Cancelled' : ucfirst((string) $x['status']),
-                    ...($finance ? [$x['purchase_cost'] ?? '0.00', $x['current_value'] ?? '0.00', $x['paid_amount'] ?? '0.00', $x['amount_due'] ?? '0.00', $x['payment_account'] ?? ''] : []),
+                    ...($finance ? [$x['purchase_cost'] ?? '0.00', $x['depreciation_amount'] ?? '0.00', $x['accumulated_depreciation'] ?? '0.00', $x['current_value'] ?? '0.00', $x['paid_amount'] ?? '0.00', $x['amount_due'] ?? '0.00', $x['payment_account'] ?? ''] : []),
                 ];
             }
             $s = $payload['summary'] ?? [];
@@ -691,7 +694,7 @@ trait DailyAccounts
                 '',
                 '',
                 '',
-                ...($finance ? [$s['total_cost'] ?? '0.00', $s['total_value'] ?? '0.00', '', $s['total_due'] ?? '0.00', ''] : []),
+                ...($finance ? [$s['total_cost'] ?? '0.00', '', $s['total_accumulated_depreciation'] ?? '0.00', $s['total_value'] ?? '0.00', '', $s['total_due'] ?? '0.00', ''] : []),
             ];
         } elseif ($resource === 'supplies') {
             $title = 'Warehouse supplies inventory';
@@ -779,7 +782,7 @@ trait DailyAccounts
             $title = ucfirst(str_replace('-', ' ', $resource)).' — '.$r->input('from', 'all dates').' to '.$r->input('to', 'present');
             $data = ($resource === 'customer-balances' ? $this->customerBalances($r) : ($resource === 'supplier-balances' ? $this->supplierBalances($r) : $this->$resource($r)))->getData(true)['data'];
             $cols = match ($resource) {
-                'expenses' => ['date', 'reference', 'description', 'category', 'warehouse', 'amount', 'cancelled'],'deliveries' => ['date', 'reference', 'customer', 'warehouse', 'destination', 'sale_amount', 'amount_due', 'cancelled'],'customer-balances' => ['customer', 'net_sales', 'net_paid', 'amount_due'],
+                'expenses' => ['date', 'reference', 'description', 'category', 'warehouse', 'paid_by_name', 'payment_account', 'amount', 'cancelled'],'deliveries' => ['date', 'reference', 'customer', 'warehouse', 'destination', 'sale_amount', 'amount_due', 'cancelled'],'customer-balances' => ['customer', 'net_sales', 'net_paid', 'amount_due'],
                 'supplier-balances' => ['supplier', 'pickups_count', 'total_purchased', 'total_paid', 'amount_due'],
                 'purchases' => ['date', 'reference', 'supplier', 'name', 'invoice_reference', 'amount', 'paid_amount', 'amount_due', 'cancelled'],default => ['date', 'reference', 'account', 'description', 'debit', 'credit', 'statement_reference']
             };
@@ -830,6 +833,7 @@ trait DailyAccounts
                         'date' => $ev->date,
                         'amount' => Decimal::money((string) ($payload['amount'] ?? '0')),
                         'account' => $payload['account'] ?? null,
+                        'paid_by_name' => $payload['paid_by_name'] ?? null,
                         'source' => 'expense-payment',
                         'description' => 'Expense payment',
                         'cancelled' => $this->cancelled('expense-payment', $ev->id),
@@ -856,6 +860,7 @@ trait DailyAccounts
                         'date' => $source->date,
                         'amount' => Decimal::money((string) $source->amount),
                         'account' => $accountName,
+                        'paid_by_name' => $source->paid_by_name ?? null,
                         'source' => 'expense-initial',
                         'description' => 'Paid when recorded',
                         'cancelled' => $this->cancelled('expense', $source->id),

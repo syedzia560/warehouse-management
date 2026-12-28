@@ -56,13 +56,18 @@ Route::prefix('api')->group(function () {
         Route::post('/simple/deliveries/{id}/payment', [SimpleController::class, 'payment']);
         Route::get('/simple/expenses', [SimpleController::class, 'expenses']);
         Route::post('/simple/expenses', [SimpleController::class, 'expense']);
+        Route::patch('/simple/expenses/{id}', [SimpleController::class, 'updateExpense']);
         Route::post('/simple/expenses/{id}/payment', [SimpleController::class, 'settleExpense']);
         Route::get('/simple/salaries', [SimpleController::class, 'salaries']);
         Route::post('/simple/salaries', [SimpleController::class, 'salary']);
         Route::get('/simple/assets', [AssetController::class, 'index']);
         Route::post('/simple/assets', [AssetController::class, 'store']);
+        Route::post('/simple/assets/depreciate-monthly', [AssetController::class, 'depreciateMonthly']);
         Route::patch('/simple/assets/{id}', [AssetController::class, 'update']);
         Route::post('/simple/assets/{id}/payment', [AssetController::class, 'settle']);
+        Route::post('/simple/assets/{id}/depreciate', [AssetController::class, 'depreciate']);
+        Route::get('/simple/assets/{id}/depreciation', [AssetController::class, 'depreciationHistory']);
+        Route::post('/simple/assets/{id}/depreciation/{eventId}/cancel', [AssetController::class, 'cancelDepreciation']);
         Route::post('/simple/assets/{id}/cancel', [AssetController::class, 'cancel']);
         Route::get('/simple/statements/income-statement', [FinancialStatementsController::class, 'incomeStatement']);
         Route::get('/simple/statements/balance-sheet', [FinancialStatementsController::class, 'balanceSheet']);

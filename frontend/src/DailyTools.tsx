@@ -56,6 +56,7 @@ export function DailyAction({
     kind: "usage",
     amount: row.amount_due ?? "",
     funding_account_id: options.funding_accounts?.[0]?.id ?? "",
+    paid_by_name: "",
     destination_warehouse_id: "",
     reference: "",
     statement_balance: "0.00",
@@ -160,8 +161,14 @@ export function DailyAction({
       ...(Number(row.paid_amount ?? 0) > 0 ? [funding] : []),
     );
   else if (kind === "cancel") fields.push(field("reason", "Reason"));
-  else if (kind === "purchase-payment" || kind === "expense-payment")
+  else if (kind === "purchase-payment")
     fields.push(field("amount", "Amount paid AED", "amount"), funding);
+  else if (kind === "expense-payment")
+    fields.push(
+      field("amount", "Amount paid AED", "amount"),
+      funding,
+      field("paid_by_name", "Paid by (person name)", "text", false),
+    );
   else if (kind === "bank-unmatch") fields.push(field("reason", "Reason"));
   else if (kind === "statement-check")
     fields.push(
@@ -1280,6 +1287,7 @@ export function PaymentHistory({
                 <th>Date</th>
                 <th>Type</th>
                 <th>Account</th>
+                {type === "expense" && <th>Paid by</th>}
                 <th className="numeric">Amount AED</th>
                 <th>Status</th>
                 <th />
@@ -1291,6 +1299,7 @@ export function PaymentHistory({
                   <td>{r.date}</td>
                   <td>{r.description}</td>
                   <td>{r.account ?? "—"}</td>
+                  {type === "expense" && <td>{r.paid_by_name ?? "—"}</td>}
                   <td className="numeric">{money(r.amount)}</td>
                   <td>{r.cancelled ? "Cancelled" : "Recorded"}</td>
                   <td>

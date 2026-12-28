@@ -20,7 +20,7 @@ class SimpleController extends Controller
 
     public const SUPPLY_KINDS = ['salt', 'chemical', 'packing', 'supply'];
 
-    public const EXPENSE_CATEGORIES = ['Warehouse', 'Vehicle', 'Driver', 'Fuel / Petrol', 'Maintenance', 'Salt', 'Chemicals', 'Packing & bags', 'Supplies', 'Salaries', 'Electricity', 'Miscellaneous'];
+    public const EXPENSE_CATEGORIES = ['Warehouse', 'Vehicle', 'Driver', 'Fuel / Petrol', 'Maintenance', 'Salt', 'Chemicals', 'Packing & bags', 'Supplies', 'Depreciation', 'Salaries', 'Electricity', 'Miscellaneous'];
 
     private function isSupplyItem(?string $kind, ?string $name): bool
     {
@@ -99,6 +99,7 @@ class SimpleController extends Controller
             in_array($lower, ['chemical', 'chemicals'], true) => 'Chemicals',
             in_array($lower, ['packing', 'packing & bags', 'packaging'], true) => 'Packing & bags',
             in_array($lower, ['supply', 'supplies', 'other supplies'], true) => 'Supplies',
+            in_array($lower, ['depreciation', 'asset depreciation'], true) => 'Depreciation',
             in_array($lower, ['warehouse', 'rent'], true) => 'Warehouse',
             in_array($lower, ['vehicle', 'transport'], true) => 'Vehicle',
             $lower === 'driver' => 'Driver',
@@ -1227,7 +1228,7 @@ class SimpleController extends Controller
     {
         $this->ops($r, 'finance.view');
         $ids = $this->warehouses($r);
-        $rows = DB::table('operation_costs as c')->leftJoin('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->select('c.id', 'c.warehouse_id', 'c.employee_id', 'c.trip_id', 'c.processing_id', 'c.container_id', 'c.bill_id', 'c.journal_entry_id', 'c.reference', 'c.date', 'c.description', 'c.category', 'c.amount', 'w.name as warehouse')->get()->all();
+        $rows = DB::table('operation_costs as c')->leftJoin('warehouses as w', 'w.id', '=', 'c.warehouse_id')->where('c.company_id', $r->user()->company_id)->whereIn('c.warehouse_id', $ids)->select('c.id', 'c.warehouse_id', 'c.employee_id', 'c.trip_id', 'c.processing_id', 'c.container_id', 'c.bill_id', 'c.journal_entry_id', 'c.reference', 'c.date', 'c.description', 'c.paid_by_name', 'c.category', 'c.amount', 'w.name as warehouse')->get()->all();
         foreach ($rows as $x) {
             $x->source = 'expense';
             $x->category = $this->normalizeExpenseCategory($x->category, ! empty($x->employee_id));
@@ -1237,6 +1238,7 @@ class SimpleController extends Controller
         foreach (DB::table('expenses as e')->join('journal_entries as j', 'j.id', '=', 'e.journal_entry_id')->leftJoin('warehouses as w', 'w.id', '=', 'j.warehouse_id')->where('e.company_id', $r->user()->company_id)->where(fn ($q) => $q->whereIn('j.warehouse_id', $ids)->when($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id'), fn ($q) => $q->orWhereNull('j.warehouse_id')))->select('e.id', 'e.journal_entry_id', 'j.date', 'e.description', 'e.amount', 'w.name as warehouse')->get() as $e) {
             $e->reference = 'EXP-'.$e->id;
             $e->category = 'General';
+            $e->paid_by_name = null;
             $e->source = 'legacy-expense';
             $e->can_cancel = false;
             $e->cancelled = false;
@@ -1275,6 +1277,7 @@ class SimpleController extends Controller
                 'reference' => $ev->journal_reference ?: 'SUP-USE-'.$ev->id,
                 'date' => $ev->date,
                 'description' => mb_substr($description, 0, 255),
+                'paid_by_name' => null,
                 'category' => $category,
                 'amount' => $cost,
                 'warehouse' => $ev->warehouse,
@@ -1283,6 +1286,55 @@ class SimpleController extends Controller
                 'supply_quantity' => $qtyClean,
                 'supply_unit' => $unitLabel,
                 'cancelled' => false,
+                'can_cancel' => false,
+            ];
+        }
+        $cancelledDeprIds = DB::table('simple_events')
+            ->where('company_id', $r->user()->company_id)
+            ->where('source_type', 'asset-depreciation')
+            ->where('kind', 'cancel')
+            ->pluck('source_id')
+            ->all();
+        $cancelledDeprLookup = array_flip($cancelledDeprIds);
+        $deprEvents = DB::table('simple_events as ev')
+            ->leftJoin('company_assets as a', 'a.id', '=', 'ev.source_id')
+            ->leftJoin('warehouses as w', 'w.id', '=', 'ev.warehouse_id')
+            ->leftJoin('journal_entries as j', 'j.id', '=', 'ev.journal_entry_id')
+            ->where('ev.company_id', $r->user()->company_id)
+            ->where('ev.source_type', 'asset')
+            ->where('ev.kind', 'asset-depreciation')
+            ->where(function ($q) use ($ids, $r) {
+                $q->whereIn('ev.warehouse_id', $ids);
+                if ($r->user()->isSuperAdmin() && ! $r->filled('warehouse_id')) {
+                    $q->orWhereNull('ev.warehouse_id');
+                }
+            })
+            ->select('ev.id', 'ev.warehouse_id', 'ev.journal_entry_id', 'ev.date', 'ev.reason', 'ev.payload', 'a.name as asset_name', 'a.reference as asset_reference', 'w.name as warehouse', 'j.reference as journal_reference')
+            ->get();
+        foreach ($deprEvents as $ev) {
+            $payload = json_decode((string) $ev->payload, true) ?: [];
+            $amount = Decimal::money((string) ($payload['amount'] ?? '0'));
+            if (bccomp($amount, '0', 2) <= 0) {
+                continue;
+            }
+            $assetName = $ev->asset_name ?: ($payload['asset_name'] ?? 'Fixed asset');
+            $period = ! empty($payload['period_month']) ? ' ('.$payload['period_month'].')' : '';
+            $reason = trim((string) ($payload['notes'] ?? $ev->reason ?? ''));
+            $desc = 'Depreciation: '.$assetName.$period.($reason !== '' ? ' · '.$reason : '');
+            $rows[] = (object) [
+                'id' => $ev->id,
+                'warehouse_id' => $ev->warehouse_id,
+                'employee_id' => null,
+                'journal_entry_id' => $ev->journal_entry_id,
+                'reference' => $ev->journal_reference ?: 'DEP-'.$ev->id,
+                'date' => $ev->date,
+                'description' => mb_substr($desc, 0, 255),
+                'paid_by_name' => null,
+                'category' => 'Depreciation',
+                'amount' => $amount,
+                'warehouse' => $ev->warehouse ?: 'Company-wide',
+                'source' => 'asset-depreciation',
+                'cancelled' => isset($cancelledDeprLookup[$ev->id]),
                 'can_cancel' => false,
             ];
         }
@@ -1318,11 +1370,15 @@ class SimpleController extends Controller
                 $payments = $expPayments->get($x->id, collect());
                 $paid = '0.00';
                 $settlementAccounts = [];
+                $settlementPayers = [];
                 foreach ($payments as $ev) {
                     $payload = json_decode($ev->payload, true) ?: [];
                     $paid = bcadd($paid, Decimal::money((string) ($payload['amount'] ?? '0')), 2);
                     if (! empty($payload['account'])) {
                         $settlementAccounts[] = $payload['account'];
+                    }
+                    if (! empty($payload['paid_by_name'])) {
+                        $settlementPayers[] = $payload['paid_by_name'];
                     }
                 }
                 $x->paid_amount = $x->cancelled ? '0.00' : $paid;
@@ -1330,14 +1386,20 @@ class SimpleController extends Controller
                 $x->amount_due = bccomp($due, '0', 2) > 0 ? $due : '0.00';
                 $uniqueAccounts = array_values(array_unique($settlementAccounts));
                 $x->payment_account = $uniqueAccounts ? implode(', ', $uniqueAccounts) : 'Accounts payable (Unpaid)';
+                if (empty($x->paid_by_name)) {
+                    $uniquePayers = array_values(array_unique($settlementPayers));
+                    $x->paid_by_name = $uniquePayers ? implode(', ', $uniquePayers) : null;
+                }
             } else {
                 $x->paid_amount = $x->cancelled ? '0.00' : Decimal::money((string) $x->amount);
                 $x->amount_due = '0.00';
                 $x->payment_account = $x->source === 'supply-usage'
                     ? 'Supplies inventory'
-                    : ($creditLines->isNotEmpty()
-                        ? $creditLines->pluck('name')->unique()->implode(', ')
-                        : null);
+                    : ($x->source === 'asset-depreciation'
+                        ? 'Fixed asset depreciation (Non-cash)'
+                        : ($creditLines->isNotEmpty()
+                            ? $creditLines->pluck('name')->unique()->implode(', ')
+                            : null));
             }
         }
         $this->dates($r);
@@ -1355,8 +1417,11 @@ class SimpleController extends Controller
     public function expense(Request $r)
     {
         $ops = $this->ops($r, 'finance.post');
-        $d = $r->validate([...$this->common(), 'category' => 'required|string|max:100', 'description' => 'required|string|max:255', 'vendor' => 'nullable|string|max:120', 'receipt_reference' => 'nullable|string|max:80', 'amount' => $this->money(true), 'funding_account_id' => 'nullable|integer']);
+        $d = $r->validate([...$this->common(), 'category' => 'required|string|max:100', 'description' => 'required|string|max:255', 'vendor' => 'nullable|string|max:120', 'receipt_reference' => 'nullable|string|max:80', 'paid_by_name' => 'nullable|string|max:120', 'amount' => $this->money(true), 'funding_account_id' => 'nullable|integer']);
         $d['warehouse_id'] = (int) $d['warehouse_id'];
+        $d['paid_by_name'] = isset($d['paid_by_name']) && trim((string) $d['paid_by_name']) !== ''
+            ? trim((string) $d['paid_by_name'])
+            : null;
         $parts = array_filter([
             trim((string) $d['description']),
             ! empty($d['vendor']) ? trim((string) $d['vendor']) : null,
@@ -1366,6 +1431,46 @@ class SimpleController extends Controller
         unset($d['vendor'], $d['receipt_reference']);
 
         return response()->json($ops->execute('simple:expense', $d, fn () => $ops->cost($d)), 201);
+    }
+
+    public function updateExpense(Request $r, int $id)
+    {
+        $ops = $this->ops($r, 'finance.post');
+        $expense = $ops->row('operation_costs', $id);
+        $ops->warehouse((int) $expense->warehouse_id);
+        $ops->fail($this->cancelled('expense', $id), 'expense', 'Cancelled expenses cannot be edited.');
+        $ops->fail(
+            (bool) ($expense->employee_id || $expense->trip_id || $expense->processing_id || $expense->container_id || $expense->bill_id),
+            'expense',
+            'Only standalone warehouse expenses can be edited here.'
+        );
+
+        $d = $r->validate([
+            'category' => 'required|string|max:100',
+            'description' => 'required|string|max:255',
+            'paid_by_name' => 'nullable|string|max:120',
+        ]);
+
+        $paidBy = isset($d['paid_by_name']) && trim((string) $d['paid_by_name']) !== ''
+            ? trim((string) $d['paid_by_name'])
+            : null;
+
+        DB::table('operation_costs')
+            ->where('company_id', $r->user()->company_id)
+            ->where('id', $id)
+            ->update([
+                'category' => trim($d['category']),
+                'description' => trim($d['description']),
+                'paid_by_name' => $paidBy,
+                'updated_at' => now(),
+            ]);
+
+        Audit::record('expense_updated', 'operation_costs', $id, [
+            'category' => trim($d['category']),
+            'paid_by_name' => $paidBy,
+        ]);
+
+        return response()->json(['id' => $id]);
     }
 
     public function salaries(Request $r)
